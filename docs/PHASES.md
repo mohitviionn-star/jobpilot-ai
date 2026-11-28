@@ -158,7 +158,12 @@ Estimates assume one full-stack developer working with AI assistance.
   - Count anyone JobPilot drafted to as **contacted** for the cooldown, even if the user never pressed Send (the safe side).
 - [x] Run dashboard: the Agent runs page (Phase 5) + the Autopilot page's per-job progress
 
-#### Milestone 6b: after the first daily runs
+#### Milestone 6b: Drafts → Sent → Replied tracking (decided 2026-11-30: **option B**)
+- [ ] **Gmail `gmail.metadata` scope** (read-only *headers*: who, when, which thread; never email bodies). Needs: add the scope on the Google Cloud consent screen, then the user presses **Reconnect** on the Gmail card once. Fine while the Google app stays in Testing mode. (Option A, "draft disappeared = probably sent", was rejected: it can't tell sent from deleted.)
+- [ ] **Gmail sync**: for each `drafted` outreach email, check the message/thread: sent → `sent` + real send time; a message from the recipient in the thread → `replied`. Runs when the Jobs page opens and on every scheduler tick.
+- [ ] **Jobs tabs**: Matches · Saved · **Drafts ready** (Gmail drafts made, none sent yet) · **Applied** (you sent ≥1 email *or* applied on the posting yourself; date = actual send time) · Hidden
+- [ ] **Replied** badge on jobs/contacts; a reply stops all follow-ups to that person
+- [ ] **Follow-ups** (below) only to people who were sent an email and didn't reply
 - [ ] Morning digest: in-app plus an email summary listing the drafts ready to send
 - [ ] Per-user daily AI budget cap (cost guard), shown on the Autopilot page
 - [ ] **Follow-ups instead of repeats**: after X days (user setting, default 7) with no reply, draft a short, polite follow-up **in the same Gmail thread** (we already store `gmail_thread_id`). At most 2 follow-ups, then stop. Until reply detection exists, the user can mark a contact "Replied" / "Not interested", and that contact is never contacted again.
