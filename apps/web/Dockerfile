@@ -18,8 +18,11 @@ WORKDIR /app
 # ---------- 1. install dependencies (cached unless package files change) ----------
 FROM base AS deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# Every workspace package the web app depends on needs its package.json here.
+# ⚠️ Adding a new package under packages/? Add its line too (CI's docker job catches it if you forget).
 COPY apps/web/package.json apps/web/
 COPY packages/shared/package.json packages/shared/
+COPY packages/connectors/package.json packages/connectors/
 RUN pnpm install --frozen-lockfile --filter "web..."
 
 # ---------- 2. build ----------
