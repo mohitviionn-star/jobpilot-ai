@@ -164,9 +164,10 @@ export function AuthShowcase() {
           <AnimatePresence mode="wait">
             <motion.div
               key={jobIdx}
-              initial={{ opacity: 0, x: 60, rotate: 2 }}
-              animate={{ opacity: 1, x: 0, rotate: 0 }}
-              exit={{ opacity: 0, x: -60, rotate: -2 }}
+              style={{ transformPerspective: 1000 }}
+              initial={{ opacity: 0, x: 60, rotateY: -35, rotateZ: 2 }}
+              animate={{ opacity: 1, x: 0, rotateY: 0, rotateZ: 0 }}
+              exit={{ opacity: 0, x: -60, rotateY: 35, rotateZ: -2 }}
               transition={{ type: "spring", stiffness: 200, damping: 24 }}
               className="rounded-2xl border border-white/10 bg-white/[0.07] p-5 shadow-2xl shadow-black/30 backdrop-blur-xl"
             >

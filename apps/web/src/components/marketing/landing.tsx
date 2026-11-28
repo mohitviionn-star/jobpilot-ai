@@ -15,6 +15,8 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
+import { Hero3D } from "./hero-3d";
+import { TiltCard } from "@/components/ui/tilt-card";
 
 const container: Variants = {
   hidden: {},
@@ -92,6 +94,11 @@ export function Landing({ loggedIn }: { loggedIn: boolean }) {
         </motion.div>
       </motion.section>
 
+      {/* 3D product preview */}
+      <section className="relative z-10 -mt-10 px-6 pb-16">
+        <Hero3D />
+      </section>
+
       {/* how it works */}
       <section id="how" className="relative z-10 mx-auto max-w-6xl px-6 pb-24">
         <motion.h2
@@ -135,19 +142,21 @@ export function Landing({ loggedIn }: { loggedIn: boolean }) {
           className="grid gap-4 sm:grid-cols-2"
         >
           {FEATURES.map((f) => (
-            <motion.div
-              key={f.title}
-              variants={item}
-              whileHover={{ scale: 1.02 }}
-              className="flex gap-4 rounded-2xl border border-white/10 bg-gradient-to-br from-white/[0.07] to-white/[0.02] p-6"
-            >
-              <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-500/20">
-                <f.icon className="size-5 text-brand-200" />
-              </span>
-              <div>
-                <h3 className="font-bold">{f.title}</h3>
-                <p className="mt-1 text-sm leading-relaxed text-brand-200/70">{f.text}</p>
-              </div>
+            <motion.div key={f.title} variants={item}>
+              <TiltCard max={8} className="h-full">
+                <div className="flex h-full gap-4 rounded-2xl border border-white/10 bg-gradient-to-br from-white/[0.07] to-white/[0.02] p-6">
+                  <span
+                    className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-500/20"
+                    style={{ transform: "translateZ(30px)" }}
+                  >
+                    <f.icon className="size-5 text-brand-200" />
+                  </span>
+                  <div style={{ transform: "translateZ(20px)" }}>
+                    <h3 className="font-bold">{f.title}</h3>
+                    <p className="mt-1 text-sm leading-relaxed text-brand-200/70">{f.text}</p>
+                  </div>
+                </div>
+              </TiltCard>
             </motion.div>
           ))}
         </motion.div>

@@ -1,9 +1,8 @@
 import path from "node:path";
-import { loadEnvConfig } from "@next/env";
 import type { NextConfig } from "next";
 
-// One .env.local for the whole monorepo: load it from the repo root
-loadEnvConfig(path.join(__dirname, "../../"));
+// Env vars: the root .env.local is loaded by Node itself (see "dev"/"build" scripts in package.json,
+// `node --env-file-if-exists=../../.env.local`). In production (Docker) they come from the container.
 
 const nextConfig: NextConfig = {
   // Produces a small self-contained server in .next/standalone, used by our Docker image
