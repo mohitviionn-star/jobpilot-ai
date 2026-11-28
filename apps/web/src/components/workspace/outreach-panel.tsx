@@ -78,6 +78,9 @@ function ContactCard({ c, i }: { c: ContactView; i: number }) {
         )}
       </div>
       {c.email_note && !confirmed && <p className="mt-2 text-xs text-muted">{c.email_note}</p>}
+      {c.email_note?.startsWith("Already contacted") && !c.draft && (
+        <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1 text-xs text-amber-800">{c.email_note}</p>
+      )}
 
       {c.draft && (
         <div className="mt-4 rounded-xl bg-canvas p-3">

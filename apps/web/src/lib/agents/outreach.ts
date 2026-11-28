@@ -25,7 +25,43 @@ import { writeOutreachEmail } from "./email-writer";
 
 type Steps = Partial<Record<OutreachStep, StepState>>;
 const MAX_DRAFTS = 3;
-const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z\s]/g, "").replace(/\s+/g, " ").trim();
+export const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z\s]/g, "").replace(/\s+/g, " ").trim();
+
+// ------------------------------------------------------------ cooldown helpers (user settings, defaults 30 / 14 days)
+export async function cooldownSettings(admin: SupabaseClient, userId: string) {
+  const { data } = await admin.from("autopilot_settings").select("person_cooldown_days, company_cooldown_days").eq("user_id", userId).maybeSingle();
+  return { personDays: data?.person_cooldown_days ?? 30, companyDays: data?.company_cooldown_days ?? 14 };
+}
+async function personCooldown(admin: SupabaseClient, userId: string) {
+  return { days: (await cooldownSettings(admin, userId)).personDays };
+}
+/** email → most recent draft time, for emails drafted within the last `days` days */
+async function recentlyContacted(admin: SupabaseClient, userId: string, emails: string[], days: number) {
+  const out = new Map<string, string>();
+  if (!emails.length || days <= 0) return out;
+  const since = new Date(Date.now() - days * 86_400_000).toISOString();
+  const { data } = await admin
+    .from("contact_log")
+    .select("email, drafted_at")
+    .eq("user_id", userId)
+    .in("email", emails.map((e) => e.toLowerCase()))
+    .gte("drafted_at", since)
+    .order("drafted_at", { ascending: false });
+  for (const r of data ?? []) if (!out.has(r.email)) out.set(r.email, r.drafted_at);
+  return out;
+}
+/** Last time this company was contacted about a DIFFERENT job (null = never). */
+export async function lastCompanyContact(admin: SupabaseClient, userId: string, companyKey: string, exceptJobId?: string) {
+  const { data } = await admin
+    .from("contact_log")
+    .select("drafted_at, job_id")
+    .eq("user_id", userId)
+    .eq("company_key", companyKey)
+    .order("drafted_at", { ascending: false })
+    .limit(20);
+  // filtered in code, so rows whose job was deleted (job_id null) still count
+  return data?.find((r) => r.job_id !== exceptJobId)?.drafted_at ?? null;
+}
 
 export async function runOutreach(admin: SupabaseClient, userId: string, jobId: string, opts: { force?: boolean } = {}) {
   const now = () => new Date().toISOString();
@@ -242,22 +278,51 @@ export async function runOutreach(admin: SupabaseClient, userId: string, jobId: 
       .eq("job_id", jobId)
       .order("rank");
     const confirmed = (contacts ?? []).filter(isConfirmed);
-    // prefer named people; one shared inbox is enough
-    const chosen = [...confirmed.filter((c) => !c.is_generic), ...confirmed.filter((c) => c.is_generic).slice(0, 1)].slice(0, MAX_DRAFTS);
     summary.contacts = contacts?.length ?? 0;
     summary.confirmed = confirmed.length;
 
+    // ---- cooldown guard: never email the same address twice within the user's cooldown ----
+    // (contact_log survives "Search again", so re-runs can't re-draft people either)
+    const { data: already } = await admin.from("outreach_emails").select("decision_maker_id").eq("user_id", userId).eq("job_id", jobId);
+    const done = new Set((already ?? []).map((r) => r.decision_maker_id));
+    const cooldown = await personCooldown(admin, userId);
+    const recent = await recentlyContacted(admin, userId, confirmed.map((c) => c.email!), cooldown.days);
+    const eligible: typeof confirmed = [];
+    for (const c of confirmed) {
+      const last = done.has(c.id) ? undefined : recent.get(c.email!.toLowerCase()); // already written for this job: finish its draft
+      if (!last) {
+        eligible.push(c);
+        continue;
+      }
+      const until = new Date(new Date(last).getTime() + cooldown.days * 86_400_000);
+      await admin
+        .from("decision_makers")
+        .update({ email_note: `Already contacted on ${new Date(last).toDateString()}. No new draft until ${until.toDateString()} (your ${cooldown.days}-day cooldown).` })
+        .eq("id", c.id);
+      note(`Skipped ${c.name}: already contacted on ${new Date(last).toDateString()} (cooldown).`);
+    }
+    summary.cooldown_skipped = confirmed.length - eligible.length;
+    // prefer named people; one shared inbox is enough
+    const chosen = [...eligible.filter((c) => !c.is_generic), ...eligible.filter((c) => c.is_generic).slice(0, 1)].slice(0, MAX_DRAFTS);
+
+    // company cooldown: in manual runs this is only a heads-up (Autopilot skips such companies entirely)
+    const companyKey = domain ?? norm(job.company_name);
+    const lastCompany = await lastCompanyContact(admin, userId, companyKey, jobId);
+    if (lastCompany) note(`Heads-up: you already contacted ${job.company_name} on ${new Date(lastCompany).toDateString()} about another job.`);
+
     if (!chosen.length) {
       for (const s of ["write_emails", "gmail_drafts"] as const) steps = { ...steps, [s]: { status: "done", finished_at: now() } };
-      note("No confirmed email found, so no drafts were made. Use the Apply link or reach out on LinkedIn.");
+      note(
+        confirmed.length
+          ? "Everyone with a confirmed email was contacted recently, so no new drafts were made."
+          : "No confirmed email found, so no drafts were made. Use the Apply link or reach out on LinkedIn.",
+      );
       await save({ status: "done", current_step: null, steps, summary });
       return;
     }
 
     // ------------------------------------------------------------ 2. write_emails
     await setStep("write_emails", { status: "running", started_at: now() });
-    const { data: already } = await admin.from("outreach_emails").select("decision_maker_id").eq("user_id", userId).eq("job_id", jobId);
-    const done = new Set((already ?? []).map((r) => r.decision_maker_id));
     for (const c of chosen) {
       if (done.has(c.id)) continue;
       const written = await writeOutreachEmail({
@@ -292,14 +357,15 @@ export async function runOutreach(admin: SupabaseClient, userId: string, jobId: 
 
     const { data: pending } = await admin
       .from("outreach_emails")
-      .select("id, to_email, subject, body_html, body_text")
+      .select("id, decision_maker_id, to_email, subject, body_html, body_text")
       .eq("user_id", userId)
       .eq("job_id", jobId)
       .eq("status", "written")
       .is("gmail_draft_id", null);
     let drafted = 0;
+    const chosenIds = new Set(chosen.map((c) => c.id));
     for (const e of pending ?? []) {
-      if (!e.to_email) continue;
+      if (!e.to_email || !chosenIds.has(e.decision_maker_id)) continue;
       const d = await gmailCreateDraft(accessToken, {
         to: e.to_email,
         subject: e.subject,
@@ -311,10 +377,12 @@ export async function runOutreach(admin: SupabaseClient, userId: string, jobId: 
         .from("outreach_emails")
         .update({ status: "drafted", gmail_draft_id: d.draftId, gmail_message_id: d.messageId, gmail_thread_id: d.threadId, drafted_at: now() })
         .eq("id", e.id);
+      // permanent record for the cooldown (a draft counts as "contacted", even if never sent: the safe side)
+      await admin.from("contact_log").insert({ user_id: userId, email: e.to_email.toLowerCase(), company_key: companyKey, job_id: jobId, kind: "initial" });
       drafted++;
     }
     summary.drafts = drafted;
-    await admin.from("contacted_companies").upsert({ user_id: userId, company_key: domain ?? norm(job.company_name), last_contacted_at: now() }, { onConflict: "user_id,company_key" });
+    await admin.from("contacted_companies").upsert({ user_id: userId, company_key: companyKey, last_contacted_at: now() }, { onConflict: "user_id,company_key" });
     await setStep("gmail_drafts", { status: "done", finished_at: now() });
     await save({ status: "done", current_step: null, steps, summary });
   } catch (err) {
