@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -29,6 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/card";
 import { LocalTime, useIsClient } from "@/components/ui/local-time";
 import { setMatchStatus } from "@/lib/actions/jobs";
+import type { QuotaSnapshot } from "@/lib/jobs/quota";
 import { cn } from "@/lib/utils";
 
 export interface MatchView {
@@ -433,6 +434,112 @@ function SearchPanel({ events, running }: { events: SearchEvent[]; running: bool
   );
 }
 
+/** Re-renders every 30s so countdowns stay current (browser-only, avoids hydration mismatch). */
+function useNow(intervalMs = 30_000) {
+  const isClient = useIsClient();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(t);
+  }, [intervalMs]);
+  return isClient ? now : null;
+}
+
+function untilText(iso: string | null, now: number | null) {
+  if (!iso || now == null) return null;
+  const ms = new Date(iso).getTime() - now;
+  if (ms <= 0) return "now";
+  const mins = Math.ceil(ms / 60000);
+  if (mins < 60) return `${mins} min`;
+  const hours = Math.round(mins / 60);
+  if (hours < 48) return `${hours} h`;
+  return `${Math.round(hours / 24)} days`;
+}
+
+function QuotaCard({
+  label,
+  value,
+  sub,
+  pct,
+  tone = "brand",
+  muted,
+}: {
+  label: string;
+  value: string;
+  sub?: string | null;
+  pct?: number | null;
+  tone?: "brand" | "accent" | "amber" | "rose";
+  muted?: boolean;
+}) {
+  const bar = { brand: "from-brand-500 to-violet-500", accent: "from-emerald-400 to-teal-500", amber: "from-amber-400 to-orange-500", rose: "from-rose-500 to-red-500" }[tone];
+  return (
+    <div className={cn("rounded-2xl border border-line bg-white p-3.5 shadow-sm", muted && "opacity-70")}>
+      <p className="truncate text-[11px] font-semibold tracking-wide text-muted uppercase">{label}</p>
+      <p className="mt-1 text-lg font-extrabold tabular-nums">{value}</p>
+      {pct != null && (
+        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+          <motion.div
+            className={cn("h-full rounded-full bg-gradient-to-r", bar)}
+            initial={{ width: 0 }}
+            animate={{ width: `${Math.max(0, Math.min(100, pct))}%` }}
+            transition={{ type: "spring", stiffness: 70, damping: 18 }}
+          />
+        </div>
+      )}
+      {sub && <p className="mt-1.5 text-xs text-muted">{sub}</p>}
+    </div>
+  );
+}
+
+function QuotaBar({ quota, cost, now }: { quota: QuotaSnapshot; cost: { remotive: number; adzuna: number; jsearch: number }; now: number | null }) {
+  const u = quota.user;
+  const js = quota.jsearch;
+  const userTone = u.remaining === 0 ? "rose" : u.remaining <= 2 ? "amber" : "accent";
+
+  const jsValue = !js.configured ? "Not set up" : js.exhausted ? "0 left" : js.remaining != null ? `${js.remaining} / ${js.limit ?? "?"}` : `~${js.limit ?? 200} / month`;
+  const jsPct = js.configured && js.remaining != null && js.limit ? (js.remaining / js.limit) * 100 : null;
+  const jsTone = js.exhausted ? "rose" : jsPct != null && jsPct < 20 ? "amber" : "brand";
+  const jsSub = !js.configured
+    ? "Add the free JSearch key to search LinkedIn & Indeed"
+    : js.resetAt
+      ? `left this month · resets in ${untilText(js.resetAt, now) ?? "…"}`
+      : "exact count appears after your first search";
+
+  const costParts = [
+    cost.jsearch ? `${cost.jsearch} JSearch` : null,
+    cost.adzuna ? `${cost.adzuna} Adzuna` : null,
+    cost.remotive ? `${cost.remotive} remote-board (free, cached 6h)` : null,
+  ].filter(Boolean);
+
+  return (
+    <div className="mt-5">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <QuotaCard
+          label="Your searches this hour"
+          value={`${u.remaining} / ${u.limit} left`}
+          pct={(u.remaining / u.limit) * 100}
+          tone={userTone}
+          sub={u.remaining === 0 ? `Next one frees up in ${untilText(u.nextFreeAt, now) ?? "…"}` : "Fair-use limit per user"}
+        />
+        <QuotaCard label="LinkedIn · Indeed · Naukri" value={jsValue} pct={jsPct} tone={jsTone} sub={jsSub} muted={!js.configured} />
+        <QuotaCard
+          label="Adzuna (India & more)"
+          value={quota.adzuna.configured ? `${quota.adzuna.usedToday} calls today` : "Not set up"}
+          sub={quota.adzuna.configured ? "Free developer plan" : "Add the free Adzuna key for India roles"}
+          muted={!quota.adzuna.configured}
+        />
+        <QuotaCard label="Remote job boards" value="Unlimited" sub="Results cached for 6 hours" />
+      </div>
+      {costParts.length > 0 && (
+        <p className="mt-2.5 flex items-center gap-1.5 text-xs text-muted">
+          <Info className="size-3.5 shrink-0" /> This search will use: {costParts.join(" + ")} request{cost.jsearch + cost.adzuna + cost.remotive === 1 ? "" : "s"}.
+          {js.configured && " JSearch's monthly quota is shared by all JobPilot users."}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function JobsView({
   initialMatches,
   lastSearchAt,
@@ -440,6 +547,8 @@ export function JobsView({
   workModes,
   locations,
   extraSources,
+  quota,
+  searchCost,
 }: {
   initialMatches: MatchView[];
   lastSearchAt: string | null;
@@ -447,7 +556,12 @@ export function JobsView({
   workModes: string[];
   locations: string[];
   extraSources: { adzuna: boolean; jsearch: boolean };
+  quota: QuotaSnapshot;
+  searchCost: { remotive: number; adzuna: number; jsearch: number };
 }) {
+  const now = useNow();
+  // limit reached until the oldest search in the hour window expires
+  const limitReached = quota.user.remaining <= 0 && (!quota.user.nextFreeAt || now == null || new Date(quota.user.nextFreeAt).getTime() > now);
   const router = useRouter();
   const [matches, setMatches] = useState(initialMatches);
   const [tab, setTab] = useState("matches");
@@ -529,11 +643,21 @@ export function JobsView({
           )}
         </div>
         <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
-          <Button size="lg" onClick={runSearch} loading={running} className="bg-gradient-to-r from-brand-600 to-violet-600">
-            {!running && <Radar className="size-5" />} {running ? "Searching…" : "Find new matches"}
+          <Button
+            size="lg"
+            onClick={runSearch}
+            loading={running}
+            disabled={limitReached}
+            title={limitReached ? "Hourly search limit reached" : undefined}
+            className="bg-gradient-to-r from-brand-600 to-violet-600"
+          >
+            {!running && <Radar className="size-5" />}{" "}
+            {running ? "Searching…" : limitReached ? `Available in ${untilText(quota.user.nextFreeAt, now) ?? "…"}` : "Find new matches"}
           </Button>
         </motion.div>
       </div>
+
+      <QuotaBar quota={quota} cost={searchCost} now={now} />
 
       {onlyRemotive && (
         <div className="mt-5 flex items-start gap-3 rounded-2xl border border-brand-100 bg-brand-50/60 p-4 text-sm text-brand-900">

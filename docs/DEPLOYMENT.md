@@ -92,8 +92,19 @@ After that, every push to `main` goes **CI → migrations → image build → VP
 
 ## Supabase settings for production
 Authentication → URL Configuration:
-- Site URL: `https://jobpilot.datallmai.com`
-- Redirect URLs: keep `http://localhost:3000/**` and add `https://jobpilot.datallmai.com/**`
+- **Site URL:** the live address (currently `https://jobpilot.88.222.213.55.nip.io`, later `https://jobpilot.datallmai.com`)
+- **Redirect URLs:** EVERY address the app runs on, each with `/**`:
+  `http://localhost:3000/**`, `https://jobpilot.88.222.213.55.nip.io/**` (and `https://jobpilot.datallmai.com/**` when it's live)
+
+> ⚠️ If an address is missing from Redirect URLs, Supabase **silently** sends email-link logins to the Site URL instead.
+> That's why live magic links once pointed at `localhost:3000`. Email links are fixed when the email is sent,
+> so request a fresh email after changing these settings.
+
+## Per-environment checklist (new domain or server)
+1. Supabase Redirect URLs + Site URL (above)
+2. LinkedIn app → Auth → redirect URL `https://<domain>/api/connect/linkedin/callback`
+3. Google client → redirect URI `https://<domain>/api/connect/gmail/callback` (when Gmail is configured)
+4. Server `.env`: `NEXT_PUBLIC_APP_URL=https://<domain>`, then `redeploy.sh` (it's baked in at build time)
 
 ## Operations
 - **Logs:** `cd /opt/jobpilot && docker compose logs -f web`

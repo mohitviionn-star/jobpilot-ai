@@ -14,11 +14,12 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { scoreJobs } from "@/lib/ai/match-jobs";
 import { buildSearchPlan, guessCountry, publisherAllowed } from "@/lib/jobs/search-plan";
+import { getQuotaSnapshot, MAX_SEARCHES_PER_HOUR, recordAdzunaCalls, recordJSearchQuota } from "@/lib/jobs/quota";
+import type { ApiQuota } from "@jobpilot/jobs";
 import type { PreferencesRow, ProfileRow, ResumeRow } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-const MAX_SEARCHES_PER_HOUR = 6;
 const MAX_AI_SCORED = 24; // per search: keeps it fast and cheap
 const RESCORE_AFTER_DAYS = 7;
 
@@ -50,11 +51,11 @@ export async function POST() {
       let searchId: string | null = null;
 
       try {
-        // ---- rate limit ----
-        const since = new Date(Date.now() - 3600_000).toISOString();
-        const { count } = await supabase.from("job_searches").select("id", { count: "exact", head: true }).eq("user_id", user.id).gte("created_at", since);
-        if ((count ?? 0) >= MAX_SEARCHES_PER_HOUR) {
-          send({ type: "error", message: `You've run ${MAX_SEARCHES_PER_HOUR} searches in the last hour. Please wait a bit. (Free job APIs have small quotas.)` });
+        // ---- rate limit + shared API quotas ----
+        const quota = await getQuotaSnapshot(supabase, user.id);
+        if (quota.user.remaining <= 0) {
+          const mins = quota.user.nextFreeAt ? Math.max(1, Math.ceil((new Date(quota.user.nextFreeAt).getTime() - Date.now()) / 60000)) : 60;
+          send({ type: "error", message: `You've used all ${MAX_SEARCHES_PER_HOUR} searches for this hour. Next one frees up in ${mins} min. (Free job APIs have small quotas.)` });
           return controller.close();
         }
 
@@ -83,8 +84,13 @@ export async function POST() {
           country,
           enabled,
           adzunaReady: adzunaConfigured(),
-          jsearchReady: jsearchConfigured(),
+          // skip JSearch when its free monthly quota is used up (saves a pointless failing call)
+          jsearchReady: jsearchConfigured() && !quota.jsearch.exhausted,
         });
+        if (quota.jsearch.configured && quota.jsearch.exhausted) {
+          const reset = quota.jsearch.resetAt ? new Date(quota.jsearch.resetAt).toDateString() : "next month";
+          send({ type: "source", source: "JSearch (LinkedIn · Indeed · Naukri…)", count: 0, error: `Free monthly quota used up. Resets ${reset}` });
+        }
 
         const sourcesUsed = (Object.keys(plan) as (keyof typeof plan)[]).filter((k) => plan[k].length);
         if (!sourcesUsed.length) {
@@ -115,15 +121,27 @@ export async function POST() {
           send({ type: "source", source: name, count: jobs.length, error: failed && !jobs.length ? String(failed.reason?.message ?? failed.reason) : undefined });
           return jobs;
         };
+        let latestJSearchQuota: ApiQuota | null = null;
         const fetched = (
           await Promise.all([
             runSource("Remotive", plan.remotive, searchRemotive),
             runSource("Adzuna", plan.adzuna, searchAdzuna),
-            runSource("JSearch (LinkedIn · Indeed · Naukri…)", plan.jsearch, searchJSearch),
+            runSource("JSearch (LinkedIn · Indeed · Naukri…)", plan.jsearch, (q) =>
+              searchJSearch(q, (qt) => {
+                // keep the LOWEST remaining value seen (requests run in parallel)
+                if (!latestJSearchQuota || (qt.remaining ?? Infinity) < (latestJSearchQuota.remaining ?? Infinity)) latestJSearchQuota = qt;
+              }),
+            ),
           ])
         )
           .flat()
           .filter((j) => j.source !== "jsearch" || publisherAllowed(j.publisher, enabled));
+
+        // remember quota usage so everyone sees accurate limits before their next search
+        await Promise.all([
+          latestJSearchQuota ? recordJSearchQuota(admin, latestJSearchQuota) : null,
+          recordAdzunaCalls(admin, plan.adzuna.length),
+        ]);
 
         // ---- dedupe + hard filters ----
         send({ type: "step", step: "filter", message: "Removing duplicates and applying your priorities" });

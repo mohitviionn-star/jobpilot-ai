@@ -34,7 +34,29 @@ export function jsearchConfigured() {
   return !!process.env.JSEARCH_RAPIDAPI_KEY;
 }
 
-export async function searchJSearch(q: SearchQuery): Promise<NormalizedJob[]> {
+export interface ApiQuota {
+  limit: number | null;
+  remaining: number | null;
+  resetAt: Date | null;
+}
+
+/**
+ * RapidAPI tells us the plan's quota on EVERY response:
+ *   x-ratelimit-requests-limit / -remaining / -reset (seconds until the counter resets)
+ */
+function readQuota(res: Response): ApiQuota | null {
+  const num = (h: string) => {
+    const v = res.headers.get(h);
+    return v != null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null;
+  };
+  const limit = num("x-ratelimit-requests-limit");
+  const remaining = num("x-ratelimit-requests-remaining");
+  const resetIn = num("x-ratelimit-requests-reset");
+  if (limit == null && remaining == null) return null;
+  return { limit, remaining, resetAt: resetIn != null ? new Date(Date.now() + resetIn * 1000) : null };
+}
+
+export async function searchJSearch(q: SearchQuery, onQuota?: (quota: ApiQuota) => void): Promise<NormalizedJob[]> {
   if (!jsearchConfigured()) return [];
   const query = q.remoteOnly || !q.location ? `${q.role} remote` : `${q.role} in ${q.location}`;
   const params = new URLSearchParams({ query, page: "1", num_pages: "1", date_posted: "month", country: q.country || "in" });
@@ -47,6 +69,8 @@ export async function searchJSearch(q: SearchQuery): Promise<NormalizedJob[]> {
     },
     signal: AbortSignal.timeout(30_000),
   });
+  const quota = readQuota(res);
+  if (quota) onQuota?.(quota);
   if (res.status === 401 || res.status === 403) throw new Error("JSearch rejected the API key (or you're not subscribed to the free plan)");
   if (res.status === 429) throw new Error("JSearch monthly free quota used up");
   if (!res.ok) throw new Error(`JSearch ${res.status}`);
