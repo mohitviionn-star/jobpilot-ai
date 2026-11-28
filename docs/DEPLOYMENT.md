@@ -15,7 +15,7 @@
 | [apps/web/Dockerfile](../apps/web/Dockerfile) | Multi-stage production image (built from the repo root) |
 | [.dockerignore](../.dockerignore) | Keeps secrets and `node_modules` out of the image |
 | [infra/docker-compose.yml](../infra/docker-compose.yml) | `web` on `127.0.0.1:8170` (Redis is added in Phase 3) |
-| [infra/nginx/jobpilot.conf](../infra/nginx/jobpilot.conf) | Nginx site for `getjobpilot.ai` on the shared VPS (host Nginx owns 80/443 for all apps) |
+| [infra/nginx/jobpilot.conf](../infra/nginx/jobpilot.conf) | Nginx site for `jobpilot.datallmai.com` on the shared VPS (host Nginx owns 80/443 for all apps) |
 | [.github/workflows/ci.yml](../.github/workflows/ci.yml) | Typecheck, lint, build, then build the Docker image and smoke-test it, on every push/PR |
 | [.github/workflows/deploy.yml](../.github/workflows/deploy.yml) | Migrations → build image → push to GHCR → restart on VPS (off until `DEPLOY_ENABLED=true`) |
 | `/api/health` | Health check used by Docker and uptime monitors |
@@ -32,7 +32,7 @@ docker run --rm -p 3001:3000 --env-file .env.local jobpilot-web:local
 (CI does the same build and smoke test on every push, so a local Docker isn't required.)
 
 ## Our setup
-- **Domain:** `getjobpilot.ai` (+ `www.getjobpilot.ai`)
+- **Domain:** `jobpilot.datallmai.com` (free subdomain of the existing `datallmai.com`; can move to a dedicated domain later)
 - **VPS:** `srv1280455.hstgr.cloud`, KVM 4 (4 vCPU / 16 GB), **Mumbai**, Ubuntu 24.04, Docker, IP `88.222.213.55`
 - The VPS is **shared with other apps**:
   - **Host Nginx** (not in Docker) owns ports 80/443 and proxies each domain to an app on `127.0.0.1:<port>`. Site files live in `/etc/nginx/sites-available/<domain>`.
@@ -40,19 +40,19 @@ docker run --rm -p 3001:3000 --env-file .env.local jobpilot-web:local
   - ⚠️ Do **not** run `ufw enable` or install another proxy on 80/443. Other apps depend on the current setup.
 
 ## One-time VPS setup
-1. **DNS** (wherever `getjobpilot.ai` is managed): `A @ → 88.222.213.55` and `A www → 88.222.213.55`.
+1. **DNS** (wherever `datallmai.com` is managed): `A jobpilot → 88.222.213.55`.
 2. **SSH in** (`ssh root@88.222.213.55`), then:
    ```bash
    mkdir -p /opt/jobpilot
    ```
 3. **Copy** `infra/docker-compose.yml` to `/opt/jobpilot/docker-compose.yml`.
 4. **Create `/opt/jobpilot/.env`** (`chmod 600`) with the production values (same names as `.env.example`), including
-   `NEXT_PUBLIC_APP_URL=https://getjobpilot.ai`.
-5. **Nginx site:** copy `infra/nginx/jobpilot.conf` to `/etc/nginx/sites-available/getjobpilot.ai`, then:
+   `NEXT_PUBLIC_APP_URL=https://jobpilot.datallmai.com`.
+5. **Nginx site:** copy `infra/nginx/jobpilot.conf` to `/etc/nginx/sites-available/jobpilot.datallmai.com`, then:
    ```bash
-   ln -s /etc/nginx/sites-available/getjobpilot.ai /etc/nginx/sites-enabled/
+   ln -s /etc/nginx/sites-available/jobpilot.datallmai.com /etc/nginx/sites-enabled/
    nginx -t && systemctl reload nginx          # nginx -t checks the config first: never reload a broken config
-   certbot --nginx -d getjobpilot.ai -d www.getjobpilot.ai   # free HTTPS certificate + auto-renewal
+   certbot --nginx -d jobpilot.datallmai.com   # free HTTPS certificate + auto-renewal
    ```
 6. **Let the VPS pull private images:** create a GitHub token (classic, `read:packages` scope) for `mohitviionn-star`, then
    `docker login ghcr.io -u mohitviionn-star` (paste the token as the password).
@@ -62,7 +62,7 @@ docker run --rm -p 3001:3000 --env-file .env.local jobpilot-web:local
 | Type | Name | Value |
 |------|------|-------|
 | Variable | `DEPLOY_ENABLED` | `true` |
-| Variable | `APP_URL` | `https://getjobpilot.ai` |
+| Variable | `APP_URL` | `https://jobpilot.datallmai.com` |
 | Variable | `NEXT_PUBLIC_SUPABASE_URL` | your Supabase URL |
 | Variable | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | publishable key |
 | Secret | `VPS_HOST` | `88.222.213.55` |
@@ -74,8 +74,8 @@ After that, every push to `main` goes **CI → migrations → image build → VP
 
 ## Supabase settings for production
 Authentication → URL Configuration:
-- Site URL: `https://getjobpilot.ai`
-- Redirect URLs: keep `http://localhost:3000/**` and add `https://getjobpilot.ai/**`
+- Site URL: `https://jobpilot.datallmai.com`
+- Redirect URLs: keep `http://localhost:3000/**` and add `https://jobpilot.datallmai.com/**`
 
 ## Operations
 - **Logs:** `cd /opt/jobpilot && docker compose logs -f web`
