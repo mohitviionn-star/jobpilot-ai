@@ -41,7 +41,44 @@ export const TailorOutputSchema = z.object({
 });
 export type TailorOutput = z.infer<typeof TailorOutputSchema>;
 
+// ------------------------------------------------------------------ Phase 5: outreach
+
+/** People found by web research (fallback when Apollo isn't available). */
+export const WebPeopleSchema = z.object({
+  people: z
+    .array(
+      z.object({
+        name: z.string(),
+        title: z.string().nullable(),
+        linkedin_url: z.string().nullable().describe("Public profile URL if found"),
+        evidence_url: z.string().nullable().describe("Page where this person was found"),
+      }),
+    )
+    .describe("Real people currently at the company, found on public pages. Max 8."),
+  public_contact_email: z.string().nullable().describe("A careers/HR/jobs email published by the company, if any"),
+  email_pattern: z.string().nullable().describe("Company email pattern if publicly evident, e.g. 'first.last@company.com'"),
+});
+export type WebPeople = z.infer<typeof WebPeopleSchema>;
+
+/** AI ranking of candidate contacts for one job. */
+export const RankedPeopleSchema = z.object({
+  picks: z
+    .array(z.object({ candidate_ref: z.string(), rank: z.number().int(), reasoning: z.string().describe("One sentence: why this person for this role") }))
+    .describe("Best 3 people to contact (or fewer if fewer are relevant), rank 1 = best"),
+});
+
+/** One outreach email written by the AI. */
+export const OutreachEmailSchema = z.object({
+  subject: z.string().describe("Specific, under 9 words, no clickbait"),
+  greeting: z.string().describe("e.g. 'Hi Priya,'"),
+  paragraphs: z.array(z.string()).describe("2-4 short paragraphs, 120-180 words total"),
+  sign_off: z.string().describe("e.g. 'Best regards,'"),
+});
+export type OutreachEmail = z.infer<typeof OutreachEmailSchema>;
+
 export const PIPELINE_STEPS = ["research", "tailor", "pdf"] as const;
+export const OUTREACH_STEPS = ["find_people", "write_emails", "gmail_drafts"] as const;
+export type OutreachStep = (typeof OUTREACH_STEPS)[number];
 export type PipelineStep = (typeof PIPELINE_STEPS)[number];
 export type StepStatus = "pending" | "running" | "done" | "failed";
 export interface StepState {
