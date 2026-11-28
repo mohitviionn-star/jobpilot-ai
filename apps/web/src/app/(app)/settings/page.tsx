@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { LogOut, Mail, ShieldCheck } from "lucide-react";
 import { getUser } from "@/lib/supabase/server";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { PasswordForm } from "@/components/settings/password-form";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -22,6 +23,12 @@ export default async function SettingsPage() {
             <p className="text-xs text-muted">Signed in via {user?.app_metadata.provider ?? "email"}</p>
           </div>
         </div>
+      </Card>
+
+      <Card>
+        <CardTitle>Password</CardTitle>
+        <CardDescription>Set or change your password, so you can log in without waiting for an email link.</CardDescription>
+        <PasswordForm />
       </Card>
 
       <Card>
