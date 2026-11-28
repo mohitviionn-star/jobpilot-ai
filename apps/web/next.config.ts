@@ -11,7 +11,8 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(__dirname, "../../"),
   // Our shared package ships TypeScript source, so Next must compile it
   transpilePackages: ["@jobpilot/shared", "@jobpilot/connectors", "@jobpilot/jobs"],
-  serverExternalPackages: ["mammoth"],
+  // Loaded by Node directly (not bundled): react-pdf needs the normal React build, not the react-server one
+  serverExternalPackages: ["mammoth", "@react-pdf/renderer"],
   // Lint runs as its own step (`pnpm lint`, also in CI); skip the duplicate inside `next build`
   eslint: { ignoreDuringBuilds: true },
   experimental: {
