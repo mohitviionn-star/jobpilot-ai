@@ -12,7 +12,7 @@ const NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/jobs", label: "Jobs", icon: Briefcase, soon: "P3" },
   { href: "/copilot", label: "AI Copilot", icon: Bot, soon: "P2" },
-  { href: "/connectors", label: "Connectors", icon: Plug, soon: "P1" },
+  { href: "/connectors", label: "Connectors", icon: Plug },
   { href: "/profile", label: "Profile", icon: UserRound },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

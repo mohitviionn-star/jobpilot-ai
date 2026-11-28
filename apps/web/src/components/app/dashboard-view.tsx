@@ -45,7 +45,7 @@ function StrengthRing({ value }: { value: number }) {
 }
 
 const ROADMAP = [
-  { phase: "P1", icon: Plug, title: "Connect LinkedIn, Gmail & Apollo", text: "One click per platform. Never open them again." },
+  { phase: "Live", icon: Plug, title: "Connect LinkedIn, Gmail & Apollo", text: "Ready now: open Connectors in the sidebar." },
   { phase: "P2", icon: Bot, title: "AI Copilot & LinkedIn posts", text: "Write posts in your own voice and publish from here." },
   { phase: "P3", icon: Briefcase, title: "Best-matching jobs", text: "Ranked against your profile and priorities." },
   { phase: "P5", icon: Mail, title: "Daily drafts in Gmail", text: "Personalised emails to decision makers, resume attached." },
@@ -55,17 +55,21 @@ export function DashboardView({
   profile,
   preferences,
   resume,
+  connectedProviders = [],
 }: {
   profile: ProfileRow;
   preferences: PreferencesRow | null;
   resume: ResumeRow | null;
+  connectedProviders?: string[];
 }) {
   const checks = [
     { label: "Basic profile", done: !!profile.full_name && profile.target_roles.length > 0 },
     { label: "Job priorities", done: !!preferences },
     { label: "Resume parsed", done: resume?.parse_status === "parsed" },
     { label: "Headline", done: !!profile.headline },
-    { label: "Connect accounts", done: false },
+    { label: "Gmail connected", done: connectedProviders.includes("gmail") },
+    { label: "LinkedIn connected", done: connectedProviders.includes("linkedin") },
+    { label: "Apollo connected", done: connectedProviders.includes("apollo") },
   ];
   const strength = Math.round((checks.filter((c) => c.done).length / checks.length) * 100);
   const firstName = profile.full_name?.split(" ")[0] ?? "pilot";

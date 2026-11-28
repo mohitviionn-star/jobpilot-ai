@@ -17,6 +17,9 @@ importers:
       '@anthropic-ai/sdk':
         specifier: ^1.14.0
         version: 1.14.0(zod@3.25.76)
+      '@jobpilot/connectors':
+        specifier: workspace:*
+        version: link:../../packages/connectors
       '@jobpilot/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -81,6 +84,19 @@ importers:
       tailwindcss:
         specifier: ^4
         version: 4.3.5
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+
+  packages/connectors:
+    dependencies:
+      '@supabase/supabase-js':
+        specifier: ^2.119.2
+        version: 2.119.2(@opentelemetry/api@1.10.0)
+    devDependencies:
+      '@types/node':
+        specifier: ^20
+        version: 20.19.43
       typescript:
         specifier: ^5
         version: 5.9.3
