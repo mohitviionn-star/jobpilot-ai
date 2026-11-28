@@ -25,7 +25,9 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body className={`${jakarta.variable} ${geistMono.variable} antialiased`}>
+      {/* suppressHydrationWarning: browser extensions (e.g. ColorZilla's cz-shortcut-listen) add attributes
+          to <body> before React loads. This only ignores attribute differences on <body> itself, not its children. */}
+      <body className={`${jakarta.variable} ${geistMono.variable} antialiased`} suppressHydrationWarning>
         {/* "user" = respect the OS "reduce motion" accessibility setting */}
         <MotionConfig reducedMotion="user">{children}</MotionConfig>
       </body>
