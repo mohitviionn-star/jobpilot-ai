@@ -590,3 +590,59 @@ Supabase + Claude API (over the internet)
 ---
 
 **Next:** [Phase 1: Connectors Hub](../PHASES.md#phase-1-connectors-hub--2-weeks), connecting Gmail, LinkedIn and Apollo with encrypted token storage.
+
+---
+
+## 18. Know your tools: theory of every library used in Phase 0
+
+> Supabase is covered in depth in [section 6](#6-supabase-theory) and Next.js in [section 7](#7-nextjs-concepts-used). Here is the rest.
+
+### 18.1 pnpm + workspaces
+- **What:** a package manager (like npm) that stores each library version **once** on disk and links it into projects, which makes installs fast and small.
+- **Workspaces:** `pnpm-workspace.yaml` lists the folders (`apps/*`, `packages/*`) that are separate packages in one repo. `"@jobpilot/shared": "workspace:*"` means "use the local package, not one from the internet".
+- **Strictness:** a package can only import what it lists in its own `package.json`. That's why the Dockerfile copies every `packages/*/package.json` and why we had to add dependencies explicitly. This prevents "works on my machine" bugs.
+- **Lockfile** (`pnpm-lock.yaml`): records exact versions, so CI, Docker and your laptop install identical code (`--frozen-lockfile` refuses to change it).
+- Docs: https://pnpm.io/workspaces
+
+### 18.2 TypeScript
+- **What:** JavaScript plus **types**. The compiler (`tsc`) checks that you use values correctly *before* running anything.
+- **Why it matters here:** the same `Resume` type flows from the AI parser → database → forms → PDF. If one place changes shape, `pnpm typecheck` lists every place that breaks.
+- `--noEmit`: type-check only; Next.js does the real compiling.
+- Docs: https://www.typescriptlang.org/docs/
+
+### 18.3 Zod (schemas and validation)
+- **What:** describes the *shape* of data and checks real data against it at runtime (TypeScript types disappear when code runs; Zod checks remain).
+- **Core API:** `z.object({...})`, `z.string()`, `.nullable()`, `.optional()`, `.describe("…")`, `schema.safeParse(data)` → `{ success, data | error }`, and `z.infer<typeof schema>` to get the TypeScript type for free.
+- **How JobPilot uses it:**
+  1. **Validating form input** in server actions (never trust the browser).
+  2. **Defining AI output**: `zodOutputFormat(ResumeSchema)` turns the schema into JSON Schema so Claude must answer in that exact shape.
+- **Gotcha:** the Anthropic SDK helper imports `zod/v4`, so our schemas import from `"zod/v4"` too.
+- Docs: https://zod.dev
+
+### 18.4 Tailwind CSS v4
+- **What:** style by composing small utility classes in your markup (`rounded-xl px-4 bg-brand-600`) instead of writing CSS files.
+- **v4 specifics:** configured *in CSS* with `@theme { --color-brand-600: … }`, and those variables become classes like `bg-brand-600`. There's no `tailwind.config.js`.
+- **`cn()` helper** (`clsx` + `tailwind-merge`): combines classes conditionally and lets later classes win (`cn("p-2", big && "p-4")`).
+- Docs: https://tailwindcss.com/docs
+
+### 18.5 Motion (Framer Motion)
+Covered in [section 10](#10-animations-and-3d-explained). The key ideas: `initial`/`animate`/`exit`, springs, `AnimatePresence`, `layoutId`, variants + stagger, and motion values (`useMotionValue` → `useTransform` → `useSpring`) for 3D tilt.
+
+### 18.6 Anthropic SDK and the Claude Messages API
+- **What:** the official TypeScript client for Claude. Everything goes through one endpoint, **`POST /v1/messages`**.
+- **A request contains:** `model` (we use `claude-opus-5-5`), `max_tokens` (an output cap), `system` (instructions), and `messages` (the conversation). Content can be text, **documents** (PDFs, base64) or images.
+- **Tokens:** models read and write in *tokens* (about ¾ of a word). You pay per input and output token, and every response reports `usage.input_tokens` / `output_tokens`.
+- **Effort:** `output_config.effort` (`low` → `max`) controls how much the model thinks. Lower is faster and cheaper; we use `low` for simple extraction.
+- **Structured outputs:** `client.messages.parse({ output_config: { format: zodOutputFormat(Schema) } })` returns `parsed_output`, already validated.
+- **Stop reasons:** always check `stop_reason`: `end_turn` (normal), `max_tokens` (cut off), `refusal` (declined).
+- **Security:** the API key lives only in server env vars, and files that use it import `server-only`.
+- Docs: https://platform.claude.com/docs
+
+### 18.7 mammoth
+- **What:** reads `.docx` (Word) files and extracts their text.
+- **Why:** Claude can read PDFs directly, but not Word files, so we convert DOCX to text first.
+- Listed in `serverExternalPackages` so Next.js loads it as a normal Node package.
+- Docs: https://github.com/mwilliamson/mammoth.js
+
+### 18.8 Docker, Nginx, certbot
+Covered in [section 17](#17-deployment-from-laptop-to-the-internet).

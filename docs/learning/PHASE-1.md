@@ -124,3 +124,54 @@ Tested with a real logged-in user: reading `encrypted_credentials`, `select *`, 
 4. RLS limits rows, not columns. Without the column grant, a user could read *their own* ciphertext. That's harmless today, but defence in depth means the browser never gets it at all.
 5. LinkedIn only gives refresh tokens to approved partners. Members reconnect when the ~60-day token expires, and the card shows "Reconnect needed".
 </details>
+
+---
+
+## 7. Know your tools: theory of every integration used in Phase 1
+
+### 7.1 Google OAuth 2.0 + Google Cloud Console
+- **Google Cloud project:** the container for your app's Google settings (APIs enabled, consent screen, OAuth clients).
+- **OAuth client (Web application):** gives you a **Client ID** (public) and **Client secret** (server only), plus the list of **authorized redirect URIs**.
+- **Consent screen ("Google Auth Platform"):** what users see when connecting: app name, logo, the scopes requested.
+  - **Testing mode:** only listed *test users* (up to 100) can connect; they see "Google hasn't verified this app"; **refresh tokens expire after 7 days**.
+  - **Production mode:** anyone can connect, but **sensitive/restricted** scopes need Google's verification.
+- **Scope classes:** *non-sensitive* (`openid`, `email`, `profile`), *sensitive*, *restricted*. `gmail.compose` is **restricted**: production needs verification **plus a yearly third-party security assessment (CASA)**. That's why JobPilot keeps Gmail in Testing mode for now.
+- **Key endpoints:** `accounts.google.com/o/oauth2/v2/auth` (consent), `oauth2.googleapis.com/token` (code → tokens and refresh), `oauth2.googleapis.com/revoke`.
+- **Getting a refresh token:** request `access_type=offline` + `prompt=consent`. Google only returns it on consent, so we keep the old one when refreshing.
+- Docs: https://developers.google.com/identity/protocols/oauth2/web-server
+
+### 7.2 Gmail API
+- **REST API** at `gmail.googleapis.com/gmail/v1/users/me/...`, authenticated with `Authorization: Bearer <access token>`.
+- **Endpoints we use:** `GET /profile` (health check), `POST /drafts` with `{ message: { raw } }`.
+- **`raw`:** the whole email in **MIME** format, **base64url**-encoded (URL-safe base64: `-` and `_` instead of `+` and `/`).
+- **MIME in one paragraph:** an email is text with headers (`To`, `Subject`…) and parts separated by a *boundary* string. `multipart/alternative` holds plain-text + HTML versions; `multipart/mixed` adds attachments; non-ASCII headers use `=?UTF-8?B?…?=` encoding.
+- We only ever create **drafts**, never call "send".
+- Docs: https://developers.google.com/gmail/api/reference/rest
+
+### 7.3 LinkedIn API
+- The **developer app** must belong to a **Company Page**; access is granted per **Product**:
+  - *Sign In with LinkedIn using OpenID Connect* → scopes `openid profile email` → `GET /v2/userinfo` (`sub`, `name`, `picture`, `email`).
+  - *Share on LinkedIn* → `w_member_social` → `POST /rest/posts` (create posts as the member).
+- **Versioned API:** `/rest/...` calls need a `LinkedIn-Version: YYYYMM` header (versions retire after ~1 year, so it's in our env as `LINKEDIN_API_VERSION`) and `X-Restli-Protocol-Version: 2.0.0`.
+- **Member URN:** posts are authored by `urn:li:person:<sub>`.
+- **Tokens:** ~60 days, with **no refresh token** for normal apps, so users reconnect.
+- **Not available to us:** reading members' posts (`r_member_social`) and the Jobs API are partner-only, which is why the voice profile uses the data export and jobs come via JSearch.
+- Docs: https://learn.microsoft.com/linkedin/
+
+### 7.4 Apollo.io API
+- **What:** a B2B database of companies and people, with an API for search and enrichment (finding emails).
+- **Auth:** an API key in the `x-api-key` header. Each user brings **their own** key (and credits).
+- **Health check:** `GET /api/v1/auth/health` (no credits used).
+- **Credits:** people *search* and especially email *reveal/enrichment* consume credits; some endpoints need a **master key** or a paid plan (checked properly in Phase 5).
+- Docs: https://docs.apollo.io
+
+### 7.5 Node `crypto` (AES-256-GCM)
+- Built into Node: `createCipheriv("aes-256-gcm", key, iv)` → `update()` + `final()` → `getAuthTag()`; decrypt with `createDecipheriv` + `setAuthTag()`.
+- **Key:** 32 random bytes (`openssl rand -base64 32`). **IV:** 12 random bytes per encryption (never reuse one with the same key).
+- **GCM** = encryption + integrity: a modified ciphertext fails to decrypt instead of producing garbage.
+- Docs: https://nodejs.org/api/crypto.html
+
+### 7.6 Supabase (new concepts this phase)
+- **Service role / secret key:** a server-only key that **bypasses RLS**. We use it only in `createAdminClient()` and always filter by user ID ourselves.
+- **Column privileges** (`grant select (col1, col2) …`): Postgres can restrict *columns*, not just rows. That's how the browser can never read `encrypted_credentials`.
+- **Upsert** (`.upsert(row, { onConflict: "user_id,provider" })`): insert, or update if a row with the same unique key exists.

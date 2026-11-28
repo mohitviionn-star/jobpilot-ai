@@ -139,3 +139,55 @@ Migrations: `20261128300000_phase3_jobs.sql`, `20261129000000_jobs_dedupe_only.s
 4. Re-fingerprint existing jobs (rehash script), otherwise old rows don't match new fingerprints and duplicates come back.
 5. From Google for Jobs via JSearch (LinkedIn's own job API is partner-only). Apply opens the original LinkedIn posting.
 </details>
+
+---
+
+## 7. Know your tools: theory of every API and library used in Phase 3
+
+### 7.1 RapidAPI (marketplace) + JSearch
+- **RapidAPI:** a marketplace where independent providers sell APIs. One account key (`X-RapidAPI-Key`) works for every API you subscribe to, and you also send `X-RapidAPI-Host` to pick the API.
+- **Plans:** our JSearch *Basic* is **$0, 200 requests/month, hard limit**. At the limit, requests stop (HTTP 429) and **nothing is ever billed**.
+- **Rate-limit headers on every response:** `x-ratelimit-requests-limit`, `-remaining`, `-reset` (seconds until reset). Our quota card reads these.
+- **JSearch** queries **Google for Jobs**. The **v5** endpoint `GET /search-v2?query=&location=&country=&date_posted=&num_pages=&work_from_home=` returns `{ data: { jobs: [...], cursor } }`. Each job has `job_publisher` (LinkedIn, Indeed, Shine…), `job_apply_link`, `job_is_remote` and salary with `job_salary_period`.
+- Docs: https://rapidapi.com/letscrape-6bRBa3QguO5/api/jsearch
+
+### 7.2 Adzuna API
+- **What:** a job-search aggregator with country sites (`/jobs/in/search/1` for India).
+- **Auth:** `app_id` + `app_key` as query parameters.
+- **Data:** title, company, location, a short description (≈500 characters), salary min/max, `redirect_url`.
+- **Reality check:** the free tier is now **25 test calls**; full access needs a card. That's why it's local-only.
+- Docs: https://developer.adzuna.com/docs/search
+
+### 7.3 Free remote-job boards (no keys)
+| Board | Endpoint | Special | Terms |
+|-------|----------|---------|-------|
+| **Remotive** | `remotive.com/api/remote-jobs?search=` | simple, US/EU-heavy | link back; low request volume |
+| **Himalayas** | `himalayas.app/jobs/api/search?q=&country=` | `locationRestrictions` per job, so we know who may apply | link back |
+| **Jobicy** | `jobicy.com/api/v2/remote-jobs?tag=&geo=india` | region filter (`geo`) | link back |
+| **RemoteOK** | `remoteok.com/api?tag=react` | one-word `tag`; the first array item is a legal notice | link back; send a User-Agent |
+
+Because all four ask for **attribution**, every card shows "via <board>" and Apply opens their page. We **cache 6 hours** per query to stay polite.
+
+### 7.4 `fetch`, timeouts and `Promise.allSettled`
+- `fetch(url, { signal: AbortSignal.timeout(20_000) })` cancels a request that takes too long, so one slow API can't hang a search.
+- `Promise.all` fails if **any** promise fails; **`Promise.allSettled`** waits for all and tells you which succeeded. That's why one broken source doesn't stop the others.
+
+### 7.5 Web Streams + NDJSON
+- **`ReadableStream`** (server): `controller.enqueue(bytes)` pushes data to the client **while** work continues; `controller.close()` ends it.
+- **NDJSON:** "newline-delimited JSON", one complete JSON object per line, so the client can process each line as it arrives.
+- **Client:** `response.body.getReader()` → `read()` chunks → `TextDecoder` → split on `\n` (keep the last partial line in a buffer).
+- **Proxies buffer by default:** `X-Accel-Buffering: no` tells Nginx to pass chunks through immediately.
+
+### 7.6 Hashing (SHA-1) for fingerprints
+- `createHash("sha1").update(text).digest("hex")` turns any text into a fixed 40-character fingerprint; the same input always gives the same output.
+- Used **for dedupe, not security** (fine for SHA-1). Change the input rules and every fingerprint changes, hence the rehash script.
+
+### 7.7 Claude features used for matching
+- **Batching:** many jobs in one request (8), several requests in parallel (3). Fewer round-trips, still fast.
+- **Prompt caching:** `cache_control: { type: "ephemeral" }` on a system block marks the prompt *prefix* as cacheable; repeat requests with the identical prefix read it from cache (cheaper, faster). The prefix must be byte-identical, so variable data (the jobs) goes **after** it.
+- **Prompt-injection defence:** untrusted text goes inside tags and is declared as data, never instructions.
+
+### 7.8 React hydration
+- The server sends HTML; the browser **hydrates** it (React attaches to that HTML) and expects to render the **same** output.
+- Anything depending on time, timezone, locale or `Math.random` can differ → a hydration mismatch.
+- Fix pattern: `useSyncExternalStore(subscribe, () => true, () => false)` means "am I in the browser?"; render such text only then.

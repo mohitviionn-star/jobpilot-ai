@@ -130,3 +130,48 @@ PDFs live in the private `tailored-resumes` bucket (`{user_id}/{job_id}.pdf`). T
 4. The bucket is private. A signed URL proves the server authorised that one file, and it stops working after 10 minutes if it leaks.
 5. Next.js bundles server code with React's react-server build, which lacks the reconciler internals react-pdf uses. External packages are loaded by Node with the normal React.
 </details>
+
+---
+
+## 6. Know your tools: theory of every library and integration used in Phase 4
+
+### 6.1 Claude tool use: client tools vs server tools
+| | **Client tools** (yours) | **Server tools** (Anthropic's) |
+|---|---|---|
+| Defined as | `{ name, description, input_schema }` | `{ type: "web_search_20260209", name: "web_search" }` |
+| Who runs them | **your code**, then you send back `tool_result` | Anthropic's servers, automatically |
+| Loop | you loop while `stop_reason === "tool_use"` | results arrive in the same response; resume on `pause_turn` |
+| JobPilot | Phase 2 Copilot / MCP (later) | web search + web fetch for research |
+
+- **web_search:** Claude writes queries and gets result lists (`web_search_tool_result` blocks with URLs and titles). Billed per search (~$10 per 1,000).
+- **web_fetch:** reads a full page (the URL must already appear in the conversation). The content counts as input tokens.
+- **`max_uses`:** a per-request cap on calls, our cost guard.
+- Docs: https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview
+
+### 6.2 Structured outputs vs tools
+Structured outputs (`messages.parse` + Zod) guarantee the **final answer's shape**. Combining long tool use with strict JSON in one call is less reliable, hence our two-pass design: tools first, structure second.
+
+### 6.3 @react-pdf/renderer
+- **What:** write PDFs with React-like components: `<Document>` → `<Page size="A4">` → `<View>` (boxes) and `<Text>`, plus `<Link>`. `renderToBuffer(<Doc/>)` returns the file bytes in Node.
+- **Styling:** `StyleSheet.create({...})`, a subset of CSS with **flexbox** layout (`flexDirection: "row"`, `justifyContent`), `fontSize`, `lineHeight`, margins, borders. Units are points (1 pt = 1/72 inch).
+- **Fonts:** built-ins (`Helvetica`, `Helvetica-Bold`, `Times`, `Courier`) need no files; custom fonts need `Font.register`.
+- **Pagination:** content flows onto new pages automatically; `wrap={false}` keeps a block (e.g. a role header) together.
+- **ATS tip:** keep real text (not images), one column, standard headings.
+- **Next.js gotcha:** list it in `serverExternalPackages` (it needs the normal React build).
+- Docs: https://react-pdf.org
+
+### 6.4 Supabase Storage (deeper)
+- **Buckets:** top-level containers; `public: false` means every read needs permission.
+- **Object paths** like `{user_id}/{job_id}.pdf` let RLS policies check the first folder (`storage.foldername(name)[1]`).
+- **Upload:** `storage.from(bucket).upload(path, bytes, { contentType, upsert: true })`; `upsert` overwrites when re-generating.
+- **Signed URLs:** `createSignedUrl(path, seconds)` gives a temporary link with a token that stops working after expiry. It's ideal for private downloads and `<iframe>` previews.
+- Docs: https://supabase.com/docs/guides/storage
+
+### 6.5 Next.js server actions (deeper)
+- A `"use server"` function becomes an HTTP endpoint that React calls for you, with arguments serialised automatically.
+- **Long work:** don't `await` minutes-long tasks inside one. Start them in the background (`void task()`) and let the page poll. This only works on a **long-lived server** (our Docker container), not on serverless hosts where the process stops after the response.
+- **`revalidatePath()`** refreshes cached pages after data changes.
+
+### 6.6 Polling vs Realtime
+- **Polling (what we use):** the client asks `getPipeline()` every 2.5 s while running. It's simple, works everywhere, and costs a few tiny queries.
+- **Supabase Realtime (an option later):** the database pushes changes over a WebSocket instead. It needs the table added to the realtime publication plus a subscription. Better at scale; more moving parts.
