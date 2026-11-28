@@ -4,9 +4,33 @@ import type { NormalizedJob, SearchQuery } from "../types";
 /**
  * JSearch (on RapidAPI): built on Google for Jobs, so it includes listings from
  * LinkedIn, Indeed, Naukri, Glassdoor and company sites. Needs JSEARCH_RAPIDAPI_KEY.
- * Free "Basic" plan ≈ 200 requests/month, so we make ONE request per role per search.
+ * Free "Basic" plan = 200 requests/month (hard limit, never billed), so we make ONE request per role per search.
  * Docs: https://rapidapi.com/letscrape-6bRBa3QguO5/api/jsearch
+ *
+ * API v5 (verified against a real response, Nov 2026):
+ *   GET /search-v2?query=&location=&country=&date_posted=&num_pages=&work_from_home=
+ *   -> { status, request_id, parameters, data: { jobs: [...], cursor } }
+ *   Salary has job_salary_period (HOUR/MONTH/YEAR) and no currency field.
  */
+
+const CURRENCY_BY_COUNTRY: Record<string, string> = { in: "INR", us: "USD", gb: "GBP", ca: "CAD", au: "AUD", sg: "SGD", de: "EUR", fr: "EUR", nl: "EUR", ie: "EUR", es: "EUR", it: "EUR", ae: "AED" };
+
+/** Convert hourly/monthly pay to yearly so it can be compared with the user's yearly minimum. */
+function toYearly(value: number | null, period: string | null | undefined): number | null {
+  if (value == null) return null;
+  switch ((period ?? "").toUpperCase()) {
+    case "HOUR":
+      return Math.round(value * 2080);
+    case "DAY":
+      return Math.round(value * 260);
+    case "WEEK":
+      return Math.round(value * 52);
+    case "MONTH":
+      return Math.round(value * 12);
+    default:
+      return value; // YEAR or unknown
+  }
+}
 
 interface JSearchJob {
   job_id: string;
@@ -27,7 +51,7 @@ interface JSearchJob {
   job_posted_at_timestamp?: number | null;
   job_min_salary?: number | null;
   job_max_salary?: number | null;
-  job_salary_currency?: string | null;
+  job_salary_period?: string | null;
 }
 
 export function jsearchConfigured() {
@@ -58,11 +82,11 @@ function readQuota(res: Response): ApiQuota | null {
 
 export async function searchJSearch(q: SearchQuery, onQuota?: (quota: ApiQuota) => void): Promise<NormalizedJob[]> {
   if (!jsearchConfigured()) return [];
-  const query = q.remoteOnly || !q.location ? `${q.role} remote` : `${q.role} in ${q.location}`;
-  const params = new URLSearchParams({ query, page: "1", num_pages: "1", date_posted: "month", country: q.country || "in" });
+  const params = new URLSearchParams({ query: q.role, num_pages: "1", date_posted: "month", country: q.country || "in" });
+  if (q.location && !q.remoteOnly) params.set("location", q.location);
   if (q.remoteOnly) params.set("work_from_home", "true");
 
-  const res = await fetch(`https://jsearch.p.rapidapi.com/search?${params}`, {
+  const res = await fetch(`https://jsearch.p.rapidapi.com/search-v2?${params}`, {
     headers: {
       "X-RapidAPI-Key": process.env.JSEARCH_RAPIDAPI_KEY!,
       "X-RapidAPI-Host": "jsearch.p.rapidapi.com",
@@ -74,11 +98,16 @@ export async function searchJSearch(q: SearchQuery, onQuota?: (quota: ApiQuota) 
   if (res.status === 401 || res.status === 403) throw new Error("JSearch rejected the API key (or you're not subscribed to the free plan)");
   if (res.status === 429) throw new Error("JSearch monthly free quota used up");
   if (!res.ok) throw new Error(`JSearch ${res.status}`);
-  const json = (await res.json()) as { data?: JSearchJob[] };
+  const json = (await res.json()) as { data?: JSearchJob[] | { jobs?: JSearchJob[] } };
+  // v5 returns { data: { jobs } }; older versions returned { data: [...] }. Accept both.
+  const list = Array.isArray(json.data) ? json.data : (json.data?.jobs ?? []);
 
-  return (json.data ?? []).map((j) => {
+  return list.map((j) => {
     const description = htmlToText(j.job_description);
     const location = j.job_location || [j.job_city, j.job_state, j.job_country].filter(Boolean).join(", ") || null;
+    const country = j.job_country?.toLowerCase() ?? null;
+    const salaryMin = toYearly(toNumber(j.job_min_salary), j.job_salary_period);
+    const salaryMax = toYearly(toNumber(j.job_max_salary), j.job_salary_period);
     return {
       source: "jsearch",
       externalId: j.job_id,
@@ -87,12 +116,12 @@ export async function searchJSearch(q: SearchQuery, onQuota?: (quota: ApiQuota) 
       companyDomain: domainFromUrl(j.employer_website),
       companyLogo: j.employer_logo ?? null,
       location,
-      country: j.job_country?.toLowerCase() ?? null,
+      country,
       workMode: j.job_is_remote ? "remote" : detectWorkMode(j.job_title, description),
       employmentType: j.job_employment_type?.replace(/_/g, " ").toLowerCase() ?? null,
-      salaryMin: toNumber(j.job_min_salary),
-      salaryMax: toNumber(j.job_max_salary),
-      salaryCurrency: j.job_salary_currency ?? null,
+      salaryMin,
+      salaryMax,
+      salaryCurrency: salaryMin || salaryMax ? (CURRENCY_BY_COUNTRY[country ?? ""] ?? null) : null,
       description,
       applyUrl: j.job_apply_link,
       publisher: j.job_publisher ?? null,
