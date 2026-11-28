@@ -1,0 +1,20 @@
+{
+  "name": "jobpilot-ai",
+  "private": true,
+  "packageManager": "pnpm@10.18.3",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "dev": "pnpm --filter web dev",
+    "build": "pnpm --filter web build",
+    "start": "pnpm --filter web start",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "db:push": "node scripts/db.mjs push",
+    "db:status": "node scripts/db.mjs status"
+  },
+  "devDependencies": {
+    "supabase": "^2.40.0"
+  }
+}
