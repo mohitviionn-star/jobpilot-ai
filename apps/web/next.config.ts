@@ -10,7 +10,7 @@ const nextConfig: NextConfig = {
   // Monorepo root, so the standalone build also includes workspace packages
   outputFileTracingRoot: path.join(__dirname, "../../"),
   // Our shared package ships TypeScript source, so Next must compile it
-  transpilePackages: ["@jobpilot/shared", "@jobpilot/connectors"],
+  transpilePackages: ["@jobpilot/shared", "@jobpilot/connectors", "@jobpilot/jobs"],
   serverExternalPackages: ["mammoth"],
   // Lint runs as its own step (`pnpm lint`, also in CI); skip the duplicate inside `next build`
   eslint: { ignoreDuringBuilds: true },

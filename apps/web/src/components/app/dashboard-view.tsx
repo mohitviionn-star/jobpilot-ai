@@ -47,7 +47,7 @@ function StrengthRing({ value }: { value: number }) {
 const ROADMAP = [
   { phase: "Live", icon: Plug, title: "Connect LinkedIn, Gmail & Apollo", text: "Ready now: open Connectors in the sidebar." },
   { phase: "P2", icon: Bot, title: "AI Copilot & LinkedIn posts", text: "Write posts in your own voice and publish from here." },
-  { phase: "P3", icon: Briefcase, title: "Best-matching jobs", text: "Ranked against your profile and priorities." },
+  { phase: "Live", icon: Briefcase, title: "Best-matching jobs", text: "Ready now: open Jobs and hit “Find new matches”." },
   { phase: "P5", icon: Mail, title: "Daily drafts in Gmail", text: "Personalised emails to decision makers, resume attached." },
 ];
 

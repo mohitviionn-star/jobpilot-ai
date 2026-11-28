@@ -43,11 +43,13 @@ export const CONNECTORS: ConnectorDefinition[] = [
 ];
 
 export const JOB_SOURCES = [
-  { id: "linkedin_jobs", name: "LinkedIn Jobs", note: "via job-listing APIs" },
-  { id: "indeed", name: "Indeed", note: "via job-listing APIs" },
-  { id: "naukri", name: "Naukri.com", note: "via job-listing APIs, where available" },
-  { id: "google_jobs", name: "Google for Jobs", note: "covers many job boards at once" },
-  { id: "company_boards", name: "Company career pages", note: "Greenhouse, Lever, Ashby: freshest, straight from employers" },
+  { id: "remote_boards", name: "Remote job boards", note: "Remotive: worldwide remote roles (free, always on)" },
+  { id: "adzuna", name: "Adzuna", note: "Large aggregator, strong in India (needs free Adzuna key)" },
+  { id: "linkedin_jobs", name: "LinkedIn Jobs", note: "LinkedIn listings via JSearch (needs free JSearch key)" },
+  { id: "indeed", name: "Indeed", note: "Indeed listings via JSearch" },
+  { id: "naukri", name: "Naukri.com", note: "Naukri listings via JSearch, where Google indexes them" },
+  { id: "google_jobs", name: "Other boards (Google for Jobs)", note: "Glassdoor, company sites & more via JSearch" },
+  { id: "company_boards", name: "Company career pages", note: "Greenhouse, Lever, Ashby: coming in a later phase" },
 ] as const;
 
 export type JobSourceId = (typeof JOB_SOURCES)[number]["id"];

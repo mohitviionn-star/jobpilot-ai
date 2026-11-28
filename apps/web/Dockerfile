@@ -23,6 +23,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/
 COPY packages/shared/package.json packages/shared/
 COPY packages/connectors/package.json packages/connectors/
+COPY packages/jobs/package.json packages/jobs/
 RUN pnpm install --frozen-lockfile --filter "web..."
 
 # ---------- 2. build ----------

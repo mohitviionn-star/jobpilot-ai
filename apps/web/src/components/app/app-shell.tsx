@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/jobs", label: "Jobs", icon: Briefcase, soon: "P3" },
+  { href: "/jobs", label: "Jobs", icon: Briefcase },
   { href: "/copilot", label: "AI Copilot", icon: Bot, soon: "P2" },
   { href: "/connectors", label: "Connectors", icon: Plug },
   { href: "/profile", label: "Profile", icon: UserRound },
