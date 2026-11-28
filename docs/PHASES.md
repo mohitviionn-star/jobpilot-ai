@@ -111,18 +111,23 @@ Estimates assume one full-stack developer working with AI assistance.
 
 ---
 
-## Phase 5: Outreach, Decision Makers → Apollo → Gmail Drafts (≈ 2 weeks)
+## Phase 5: Outreach, Decision Makers → Verified Emails → Gmail Drafts (≈ 2 weeks)
 
 **Goal:** the full end-to-end loop for one job, then N in parallel.
 
+> **Change of plan (2026-11-29):** Apollo's free plan blocks the people/enrichment APIs and we stay free-only, so contacts come from an **evidence ladder** instead. **Rule: no guessed emails, ever.** A draft is only made for an email that is (1) printed in the job posting, (2) published on the company's own website (our code re-opens the page and checks), or (3) marked "valid" by Hunter's verifier. Apollo stays as an optional connector.
+
 ### Tasks
-- [ ] **Decision-Maker Agent**: uses Apollo People Search (company domain + title filters: hiring manager, engineering/department head, recruiter or talent acquisition), then Claude ranks candidates against the JD and picks the **top 3** with reasoning
-- [ ] **Email enrichment** through the Apollo enrichment endpoint (uses the user's credits). Keep only verified or likely-valid emails. Record credit usage.
-- [ ] **Email Writer Agent**: one personalised email per decision maker, using the company research, the person's role, the JD and the tailored resume. Short, specific and human, with a subject line and an optional follow-up.
-- [ ] Quality gate: a reviewer pass that checks tone, length, spam words, factual claims against the resume, and the correct name and company
-- [ ] `gmail` MCP tool `create_draft`: a MIME message with the tailored PDF attached, saved as a **draft** (never sent)
-- [ ] `outreach_emails` table with status `drafted`, plus the Gmail draft ID and a deep link
-- [ ] Job Workspace: decision-maker cards, email previews, an "Open in Gmail" link
+- [x] **Decision-Maker Agent**: web research (search + fetch) for real people with evidence, plus Hunter domain search; Claude ranks candidates against the JD and picks the **top 3** with reasoning
+- [x] **Email confirmation** via the evidence ladder above. Hunter (bring-your-own key, encrypted) finds and verifies emails; "accept_all"/"unknown" never get a draft
+- [x] **Hunter is optional and fail-safe**: an invalid key marks the card "Reconnect needed", used-up credits show on the card, outages skip Hunter. The run always continues with ranks 1–2
+- [x] **Email Writer Agent**: one personalised email per confirmed contact (named person or shared hiring inbox), using the company brief, the person's role, the JD and the tailored resume
+- [x] Quality gate: code review of length, recipient name, company, spam words, at most one "!", and no numbers that aren't in the resume/brief; one revision
+- [x] Gmail draft: a MIME message with the tailored PDF attached, saved as a **draft** (never sent)
+- [x] `outreach_emails` (status `written` → `drafted`, Gmail ids) + `outreach_runs` progress table
+- [x] Job Workspace **Outreach** tab: contact cards with how each email was confirmed + proof link, email previews, "Open in Gmail"
+- [ ] First real end-to-end run checked by the user, then learning notes ([learning/PHASE-5.md](learning/PHASE-5.md))
+- [ ] ⏸️ `gmail` MCP tool `create_draft`: with Phase 2 (Copilot/MCP)
 
 ### Exit criteria
 ✅ Pick N jobs → for each, 3 decision makers → emails found → 3 drafts with PDF attached appear in Gmail, without anyone opening LinkedIn, Apollo or Gmail during the run.
@@ -136,9 +141,16 @@ Estimates assume one full-stack developer working with AI assistance.
 ### Tasks
 - [ ] Autopilot settings: daily N, run time (user's timezone), minimum match score, emails per job, Apollo credit cap and AI budget cap per day
 - [ ] Scheduler in the worker: runs P3 → P4 → P5 for the top N new jobs each day, with no duplicates and skipping companies already contacted
+- [ ] **Contact cooldown guard** (noted 2026-11-29; must exist before daily automation, so nobody gets the same email twice):
+  - **Today's gap:** re-running the *same* job never duplicates, but a *different* job at the same company can draft to the same person or `careers@` again. `contacted_companies` is recorded but not yet checked. "Search again" can also re-draft people who already have a Gmail draft.
+  - **Per person:** never draft to an email address drafted to in the last **30 days** (across all jobs). Show the contact as "Already contacted on {date}, follow-up due {date}" instead.
+  - **Per company:** at most **one outreach per company every 14 days**. A second role at the same company goes into the follow-up ("I also saw you're hiring for X"), not a new cold email.
+  - "Search again" must skip anyone who already has a draft.
+  - Both day counts are **the user's own settings** (preference-driven, not hard-coded); the values above are only defaults.
+  - Count anyone JobPilot drafted to as **contacted** for the cooldown, even if the user never pressed Send (the safe side).
 - [ ] Run dashboard: live progress per job and step, failures with a reason and a retry button
 - [ ] Morning digest: in-app plus an email summary listing the drafts ready to send
-- [ ] **Follow-ups**: after X days with no reply, draft a polite follow-up in the same Gmail thread
+- [ ] **Follow-ups instead of repeats**: after X days (user setting, default 7) with no reply, draft a short, polite follow-up **in the same Gmail thread** (we already store `gmail_thread_id`). At most 2 follow-ups, then stop. Until reply detection exists, the user can mark a contact "Replied" / "Not interested", and that contact is never contacted again.
 - [ ] **Application tracker** (Kanban): Drafted → Sent → Replied → Interview → Offer / Rejected, with sent and replied status detected from Gmail (needs an extra read scope, as an opt-in)
 - [ ] Notifications (in-app; WhatsApp/Telegram optional later)
 
