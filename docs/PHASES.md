@@ -39,22 +39,24 @@ Estimates assume one full-stack developer working with AI assistance.
 **Goal:** users connect third-party accounts once from a single page.
 
 ### Tasks
-- [ ] `packages/connectors`: a common `Connector` interface (`connect`, `callback`, `refresh`, `disconnect`, `healthCheck`)
-- [ ] **Token vault**: AES-256-GCM encryption of OAuth tokens and API keys before storing them in `connections`, with the key held only on the server
-- [ ] **Gmail** (Google OAuth, scope `gmail.compose`): needed for drafts in P5
-- [ ] **LinkedIn** (OpenID Connect + *Share on LinkedIn* `w_member_social`): identity and posting
-- [ ] **Apollo** (user pastes their own API key, which we validate and encrypt)
-- [ ] **Job sources** toggles: LinkedIn, Indeed and Naukri listings via aggregator APIs, plus Greenhouse, Lever and Ashby boards (see [CONNECTORS.md](CONNECTORS.md))
-- [ ] Connectors page: cards showing status (connected / expired / error), last sync, scopes, a Disconnect button and a Reconnect CTA
-- [ ] `packages/mcp-servers`: skeleton MCP servers for gmail, linkedin, apollo and jobs, each authenticated per user by a short-lived internal token
-- [ ] Background token-refresh job in the worker
+- [x] `packages/connectors`: provider modules (Google, LinkedIn, Apollo) + registry + vault
+- [x] **Token vault**: AES-256-GCM encryption of OAuth tokens and API keys before storing them in `connections`, with the key held only on the server
+- [x] **Gmail** (Google OAuth + PKCE, `gmail.compose`, auto-refresh, test draft): code done; *Google credentials not configured yet; stays in Testing mode by decision*
+- [x] **LinkedIn** (OpenID Connect + *Share on LinkedIn* `w_member_social`): identity and posting
+- [x] **Apollo** (user pastes their own API key, which we validate and encrypt)
+- [x] **Job sources** toggles: LinkedIn, Indeed and Naukri listings via aggregator APIs, plus Greenhouse, Lever and Ashby boards (see [CONNECTORS.md](CONNECTORS.md))
+- [x] Connectors page: cards showing status (connected / expired / error), last sync, scopes, a Disconnect button and a Reconnect CTA
+- [ ] ⏸️ *Moved to Phase 2:* `packages/mcp-servers`: skeleton MCP servers for gmail, linkedin, apollo and jobs, each authenticated per user by a short-lived internal token
+- [x] Token refresh: done *on demand* (refreshed when used) instead of a background job
 
 ### Exit criteria
-✅ Connect and disconnect each platform. Tokens are encrypted at rest. Health checks show green.
+✅ Connect and disconnect each platform. Tokens are encrypted at rest. Health checks show green. (**Phase 1 done, live 2026-11-29.** Notes: [learning/PHASE-1.md](learning/PHASE-1.md))
 
 ---
 
 ## Phase 2: AI Copilot + LinkedIn Post Studio (≈ 2 weeks)
+
+> ⏸️ **Parked** by decision (2026-11-29); Phase 3 was done first.
 
 **Goal:** a chat interface that acts on connected platforms.
 
@@ -76,16 +78,18 @@ Estimates assume one full-stack developer working with AI assistance.
 **Goal:** a ranked feed of best-matching jobs.
 
 ### Tasks
-- [ ] `jobs` MCP server + ingestion adapters (aggregator API, Greenhouse, Lever, Ashby), each mapped to a normalised `jobs` schema
-- [ ] Dedupe (hash of company + title + location) and expiry handling
-- [ ] Embeddings for jobs and the user profile in **pgvector**, used as a fast pre-filter
-- [ ] **Hard filters** from the user's priorities: work mode, location, salary, excluded companies
-- [ ] **Match agent**: Claude scores the top candidates 0–100 using a rubric (skills, seniority, domain, priorities) and returns *why it matches* and *gaps*
-- [ ] Jobs feed UI: score, reasons, gaps, Save / Hide / "Start pipeline"
-- [ ] Copilot command: "Find me 10 remote backend roles in fintech"
+- [x] Ingestion adapters: **Remotive** (keyless), **JSearch v5** (LinkedIn/Indeed/Shine… via Google for Jobs), **Adzuna** (local test only: free tier is 25 calls), normalised into `packages/jobs`
+- [ ] ⏸️ Greenhouse / Lever / Ashby boards: later, with a company watchlist
+- [ ] ⏸️ `jobs` MCP server: with Phase 2 (Copilot)
+- [x] Dedupe fingerprint (ignores city/brackets in titles) + rehash script; jobs older than 45 days filtered
+- [x] ~~Embeddings + pgvector~~ → replaced by a free **keyword pre-score** (top 24 go to the AI)
+- [x] **Hard filters** from the user's priorities: work mode, location, salary, excluded companies
+- [x] **Match agent**: Claude scores the top candidates 0–100 using a rubric (skills, seniority, domain, priorities) and returns *why it matches* and *gaps*
+- [x] Jobs feed UI: score, reasons, gaps, Save / Hide / Applied, live streamed progress, quotas ("Start pipeline" arrives in Phase 4)
+- [ ] ⏸️ Copilot command: "Find me 10 remote backend roles in fintech": with Phase 2
 
 ### Exit criteria
-✅ The user sees a ranked list of relevant jobs with explanations and can pick the ones to pursue.
+✅ The user sees a ranked list of relevant jobs with explanations and can pick the ones to pursue. (**Phase 3 done 2026-11-29.** Notes: [learning/PHASE-3.md](learning/PHASE-3.md))
 
 ---
 
