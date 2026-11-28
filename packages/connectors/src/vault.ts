@@ -55,7 +55,7 @@ export async function loadCredentials<T extends Credentials = Credentials>(
   admin: Admin,
   userId: string,
   provider: ProviderId,
-): Promise<{ credentials: T; externalAccountId: string | null } | null> {
+): Promise<{ credentials: T; externalAccountId: string | null; status: ConnectionStatus } | null> {
   const { data, error } = await admin
     .from("connections")
     .select("encrypted_credentials, external_account_id, status")
@@ -64,7 +64,7 @@ export async function loadCredentials<T extends Credentials = Credentials>(
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) return null;
-  return { credentials: decryptJson<T>(data.encrypted_credentials), externalAccountId: data.external_account_id };
+  return { credentials: decryptJson<T>(data.encrypted_credentials), externalAccountId: data.external_account_id, status: data.status as ConnectionStatus };
 }
 
 /**

@@ -8,6 +8,7 @@ import {
   hunterFindEmail,
   hunterVerifyEmail,
   loadCredentials,
+  markConnection,
   type ApiKeyCredentials,
 } from "@jobpilot/connectors";
 import { OUTREACH_STEPS, type CompanyBrief, type OutreachStep, type Resume, type StepState } from "@jobpilot/shared";
@@ -62,8 +63,38 @@ export async function runOutreach(admin: SupabaseClient, userId: string, jobId: 
       await admin.from("decision_makers").delete().eq("user_id", userId).eq("job_id", jobId);
     }
 
+    // ---- Hunter is OPTIONAL: if it fails in any way we switch it off for this run and carry on ----
+    // (job-posting + company-site emails still work; the Connectors card shows what happened)
     const hunter = await loadCredentials<ApiKeyCredentials>(admin, userId, "hunter").catch(() => null);
-    const hunterKey = hunter?.credentials.api_key ?? null;
+    let hunterKey: string | null = null;
+    if (hunter && (hunter.status === "expired" || hunter.status === "revoked")) note("Hunter needs reconnecting (Connectors page), so it was skipped this time.");
+    else if (hunter) hunterKey = hunter.credentials.api_key;
+    let hunterWorked = false;
+    const hunterFailed = async (err: unknown) => {
+      hunterKey = null; // no more Hunter calls in this run
+      const msg = err instanceof Error ? err.message : "unknown error";
+      if (err instanceof ConnectorError && err.needsReconnect) {
+        await markConnection(admin, userId, "hunter", "expired", msg).catch(() => undefined);
+        note("Hunter key no longer works, so it's marked “Reconnect needed” on Connectors. Continued without Hunter.");
+      } else if (err instanceof ConnectorError && /limit|credits/i.test(msg)) {
+        await markConnection(admin, userId, "hunter", "error", msg).catch(() => undefined);
+        note(`${msg} Continued without Hunter.`);
+      } else {
+        note(`Hunter was unavailable (${msg}). Continued without it.`);
+      }
+    };
+    const hunterCall = async <T,>(fn: (key: string) => Promise<T>): Promise<T | null> => {
+      if (!hunterKey) return null;
+      try {
+        summary.hunter_calls = (summary.hunter_calls as number) + 1;
+        const r = await fn(hunterKey);
+        hunterWorked = true;
+        return r;
+      } catch (err) {
+        await hunterFailed(err);
+        return null;
+      }
+    };
 
     // ------------------------------------------------------------ 1. find_people
     const { count: existingContacts } = await admin.from("decision_makers").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("job_id", jobId);
@@ -114,60 +145,52 @@ export async function runOutreach(admin: SupabaseClient, userId: string, jobId: 
 
       // Hunter: people listed publicly for this domain (1 credit), with Hunter's own verification status
       if (hunterKey && domain) {
-        try {
-          summary.hunter_calls = (summary.hunter_calls as number) + 1;
-          for (const h of await hunterDomainSearch(hunterKey, domain)) {
-            const name = [h.first_name, h.last_name].filter(Boolean).join(" ");
-            const status = h.status === "valid" ? "verified" : "unverified";
-            const existing = findNamed(name);
-            if (existing) {
-              if (!isConfirmed(existing)) Object.assign(existing, { email: h.email, email_status: status, email_note: status === "verified" ? "Verified by Hunter" : "Found by Hunter, not yet verified" });
-              existing.title ??= h.position;
-              existing.linkedin_url ??= h.linkedin;
-            } else {
-              named.push({ source: "hunter", name, title: h.position, linkedin_url: h.linkedin, evidence_url: h.source_url, email: h.email, email_status: status, email_note: status === "verified" ? "Verified by Hunter" : "Found by Hunter, not yet verified", is_generic: false });
-            }
+        for (const h of (await hunterCall((key) => hunterDomainSearch(key, domain))) ?? []) {
+          const name = [h.first_name, h.last_name].filter(Boolean).join(" ");
+          const status = h.status === "valid" ? "verified" : "unverified";
+          const existing = findNamed(name);
+          if (existing) {
+            if (!isConfirmed(existing)) Object.assign(existing, { email: h.email, email_status: status, email_note: status === "verified" ? "Verified by Hunter" : "Found by Hunter, not yet verified" });
+            existing.title ??= h.position;
+            existing.linkedin_url ??= h.linkedin;
+          } else {
+            named.push({ source: "hunter", name, title: h.position, linkedin_url: h.linkedin, evidence_url: h.source_url, email: h.email, email_status: status, email_note: status === "verified" ? "Verified by Hunter" : "Found by Hunter, not yet verified", is_generic: false });
           }
-        } catch (err) {
-          note(`Hunter: ${err instanceof Error ? err.message : "lookup failed"}`);
         }
-      } else if (!hunterKey) note("Hunter not connected: named people can only be emailed if their address is published.");
+      } else if (!hunter) note("Hunter not connected: named people can only be emailed if their address is published.");
 
       // AI picks the best 3 named people for THIS role
       const top = named.length ? await rankPeople(named, job, brief, 3) : [];
 
       // Confirm the picked people's emails with Hunter (find, then verify). Never guess.
-      if (hunterKey && domain) {
+      if (domain) {
         for (const p of top) {
+          if (!hunterKey) break; // not connected, or switched off after a failure
           if (isConfirmed(p)) continue;
-          try {
-            if (!p.email) {
-              const parts = p.name.split(/\s+/);
-              if (parts.length < 2) continue;
-              summary.hunter_calls = (summary.hunter_calls as number) + 1;
-              const found = await hunterFindEmail(hunterKey, domain, parts[0], parts[parts.length - 1]);
-              if (!found) {
-                p.email_note = "Hunter has no email for this person";
-                continue;
-              }
-              p.email = found.email;
-              p.evidence_url ??= found.source_url;
-              if (found.status === "valid") {
-                Object.assign(p, { email_status: "verified", email_note: "Verified by Hunter" });
-                continue;
-              }
+          if (!p.email) {
+            const parts = p.name.split(/\s+/);
+            if (parts.length < 2) continue;
+            const found = await hunterCall((key) => hunterFindEmail(key, domain, parts[0], parts[parts.length - 1]));
+            if (!found) {
+              if (hunterKey) p.email_note = "Hunter has no email for this person";
+              continue;
             }
-            summary.hunter_calls = (summary.hunter_calls as number) + 1;
-            const status = await hunterVerifyEmail(hunterKey, p.email!);
-            if (status === "valid") Object.assign(p, { email_status: "verified", email_note: "Verified by Hunter" });
-            else if (status === "accept_all") Object.assign(p, { email_status: "likely", email_note: "Company mail server accepts any address, so it can't be confirmed. No draft." });
-            else Object.assign(p, { email_status: "unverified", email_note: `Hunter could not verify (${status}). No draft.` });
-          } catch (err) {
-            note(`Hunter: ${err instanceof Error ? err.message : "lookup failed"}`);
-            break; // out of credits / key problem: stop spending
+            p.email = found.email;
+            p.evidence_url ??= found.source_url;
+            if (found.status === "valid") {
+              Object.assign(p, { email_status: "verified", email_note: "Verified by Hunter" });
+              continue;
+            }
           }
+          const email = p.email;
+          const status = await hunterCall((key) => hunterVerifyEmail(key, email));
+          if (status === "valid") Object.assign(p, { email_status: "verified", email_note: "Verified by Hunter" });
+          else if (status === "accept_all") Object.assign(p, { email_status: "likely", email_note: "Company mail server accepts any address, so it can't be confirmed. No draft." });
+          else Object.assign(p, { email_status: "unverified", email_note: status ? `Hunter could not verify (${status}). No draft.` : "Not verified (Hunter unavailable). No draft." });
         }
       }
+      // Hunter worked again after an earlier credits/error problem: show it as healthy on the card
+      if (hunterWorked && hunter?.status === "error") await markConnection(admin, userId, "hunter", "connected", null).catch(() => undefined);
 
       const genericConfirmed = generic.filter((g, i, all) => all.findIndex((x) => x.email === g.email) === i).slice(0, 2);
       const rows = [
