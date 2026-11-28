@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { motion } from "motion/react";
 import {
   BadgeCheck,
@@ -209,7 +210,11 @@ export function OutreachPanel({ jobId, applyUrl }: { jobId: string; applyUrl: st
           <a href={applyUrl} target="_blank" rel="noopener noreferrer" className="font-semibold underline">
             apply directly
           </a>{" "}
-          or message the people below on LinkedIn.
+          or message the people below on LinkedIn. This job is now on your{" "}
+          <Link href="/apply" className="font-semibold underline">
+            Apply manually
+          </Link>{" "}
+          list so it isn&apos;t forgotten.
         </div>
       )}
 

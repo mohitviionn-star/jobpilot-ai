@@ -45,6 +45,7 @@ export type TailorOutput = z.infer<typeof TailorOutputSchema>;
 
 /** People + published emails found by web research. Code re-checks every email against its page. */
 export const WebPeopleSchema = z.object({
+  company_website: z.string().nullable().describe("The company's OWN official website, e.g. 'https://mercor.com' (not a job board or LinkedIn page)"),
   people: z
     .array(
       z.object({

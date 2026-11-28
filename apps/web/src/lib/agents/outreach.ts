@@ -12,7 +12,7 @@ import {
   type ApiKeyCredentials,
 } from "@jobpilot/connectors";
 import { OUTREACH_STEPS, type CompanyBrief, type OutreachStep, type Resume, type StepState } from "@jobpilot/shared";
-import { domainOf, extractEmails, findPeopleOnWeb, isConfirmed, isGenericInbox, pageShowsEmail, rankPeople, type PersonCandidate } from "./people-finder";
+import { domainOf, extractEmails, findPeopleOnWeb, isCompanySite, isConfirmed, isGenericInbox, pageShowsEmail, rankPeople, type PersonCandidate } from "./people-finder";
 import { writeOutreachEmail } from "./email-writer";
 
 /**
@@ -56,7 +56,8 @@ export async function runOutreach(admin: SupabaseClient, userId: string, jobId: 
     const variant = variantRow.variant_json as Resume;
     const master = masterRow?.parsed_json as Resume | null;
     const candidateName = master?.full_name || variant.full_name;
-    const domain = domainOf(brief?.website) ?? domainOf(job.company_domain);
+    const known = domainOf(brief?.website) ?? domainOf(job.company_domain);
+    let domain: string | null = isCompanySite(known) ? known : null; // found by web research below if unknown
 
     if (opts.force) {
       // Drafts already in Gmail stay there; we only reset JobPilot's records
@@ -122,7 +123,20 @@ export async function runOutreach(admin: SupabaseClient, userId: string, jobId: 
       }
 
       // Web research: real people + emails published on the company's own site
-      const web = await findPeopleOnWeb({ company: job.company_name, domain, jobTitle: job.title, location: job.location });
+      const web = await findPeopleOnWeb({ company: job.company_name, domain, jobTitle: job.title, location: job.location, context: brief?.one_liner ?? job.description ?? "" });
+      summary.web_people = web.people.length;
+      if (!domain) {
+        const found = domainOf(web.company_website);
+        if (isCompanySite(found)) {
+          domain = found;
+          note(`Found the company website: ${found}`);
+          // remember it, so the brief (and future runs) know it too
+          if (brief) await admin.from("company_research").update({ brief: { ...brief, website: `https://${found}` } }).eq("user_id", userId).eq("job_id", jobId);
+        } else {
+          note("Couldn't identify the company's own website, so Hunter and company-site checks were skipped.");
+        }
+      }
+      if (!web.people.length) note("Web research found no named people at this company.");
       for (const p of web.people) {
         if (!p.name.trim() || findNamed(p.name)) continue;
         named.push({ source: "web_research", name: p.name.trim(), title: p.title, linkedin_url: p.linkedin_url, evidence_url: p.evidence_url, email: null, email_status: "none", email_note: null, is_generic: false });
@@ -144,8 +158,9 @@ export async function runOutreach(admin: SupabaseClient, userId: string, jobId: 
       }
 
       // Hunter: people listed publicly for this domain (1 credit), with Hunter's own verification status
-      if (hunterKey && domain) {
-        for (const h of (await hunterCall((key) => hunterDomainSearch(key, domain))) ?? []) {
+      const d = domain;
+      if (hunterKey && d) {
+        for (const h of (await hunterCall((key) => hunterDomainSearch(key, d))) ?? []) {
           const name = [h.first_name, h.last_name].filter(Boolean).join(" ");
           const status = h.status === "valid" ? "verified" : "unverified";
           const existing = findNamed(name);
@@ -163,14 +178,14 @@ export async function runOutreach(admin: SupabaseClient, userId: string, jobId: 
       const top = named.length ? await rankPeople(named, job, brief, 3) : [];
 
       // Confirm the picked people's emails with Hunter (find, then verify). Never guess.
-      if (domain) {
+      if (d) {
         for (const p of top) {
           if (!hunterKey) break; // not connected, or switched off after a failure
           if (isConfirmed(p)) continue;
           if (!p.email) {
             const parts = p.name.split(/\s+/);
             if (parts.length < 2) continue;
-            const found = await hunterCall((key) => hunterFindEmail(key, domain, parts[0], parts[parts.length - 1]));
+            const found = await hunterCall((key) => hunterFindEmail(key, d, parts[0], parts[parts.length - 1]));
             if (!found) {
               if (hunterKey) p.email_note = "Hunter has no email for this person";
               continue;
