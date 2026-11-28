@@ -491,7 +491,19 @@ function QuotaCard({
   );
 }
 
-function QuotaBar({ quota, cost, now }: { quota: QuotaSnapshot; cost: { remotive: number; adzuna: number; jsearch: number }; now: number | null }) {
+function QuotaBar({
+  quota,
+  cost,
+  now,
+  wantsRemote,
+  nextRoles,
+}: {
+  quota: QuotaSnapshot;
+  cost: { remotive: number; adzuna: number; jsearch: number };
+  now: number | null;
+  wantsRemote: boolean;
+  nextRoles: string[];
+}) {
   const u = quota.user;
   const js = quota.jsearch;
   const userTone = u.remaining === 0 ? "rose" : u.remaining <= 2 ? "amber" : "accent";
@@ -508,7 +520,7 @@ function QuotaBar({ quota, cost, now }: { quota: QuotaSnapshot; cost: { remotive
   const costParts = [
     cost.jsearch ? `${cost.jsearch} JSearch` : null,
     cost.adzuna ? `${cost.adzuna} Adzuna` : null,
-    cost.remotive ? `${cost.remotive} remote-board (free, cached 6h)` : null,
+    cost.remotive ? `${cost.remotive} free remote-board` : null,
   ].filter(Boolean);
 
   return (
@@ -528,12 +540,23 @@ function QuotaBar({ quota, cost, now }: { quota: QuotaSnapshot; cost: { remotive
           sub={quota.adzuna.configured ? "Free developer plan" : "Add the free Adzuna key for India roles"}
           muted={!quota.adzuna.configured}
         />
-        <QuotaCard label="Remote job boards" value="Unlimited" sub="Results cached for 6 hours" />
+        <QuotaCard
+          label="Remote job boards"
+          value={wantsRemote ? "Unlimited" : "Not used"}
+          sub={wantsRemote ? "Remotive · Himalayas · Jobicy · RemoteOK (cached 6h)" : "Remote isn't in your priorities"}
+          muted={!wantsRemote}
+        />
       </div>
       {costParts.length > 0 && (
         <p className="mt-2.5 flex items-center gap-1.5 text-xs text-muted">
           <Info className="size-3.5 shrink-0" /> This search will use: {costParts.join(" + ")} request{cost.jsearch + cost.adzuna + cost.remotive === 1 ? "" : "s"}.
           {js.configured && " JSearch's monthly quota is shared by all JobPilot users."}
+        </p>
+      )}
+      {nextRoles.length > 0 && (
+        <p className="mt-1 flex items-center gap-1.5 text-xs text-muted">
+          <RotateCcw className="size-3.5 shrink-0" /> Next search covers: <b className="font-semibold text-ink/80">{nextRoles.join(", ")}</b>. Your roles
+          rotate each search, so all of them get covered.
         </p>
       )}
     </div>
@@ -549,6 +572,7 @@ export function JobsView({
   extraSources,
   quota,
   searchCost,
+  nextRoles,
 }: {
   initialMatches: MatchView[];
   lastSearchAt: string | null;
@@ -558,6 +582,7 @@ export function JobsView({
   extraSources: { adzuna: boolean; jsearch: boolean };
   quota: QuotaSnapshot;
   searchCost: { remotive: number; adzuna: number; jsearch: number };
+  nextRoles: string[];
 }) {
   const now = useNow();
   // limit reached until the oldest search in the hour window expires
@@ -657,7 +682,7 @@ export function JobsView({
         </motion.div>
       </div>
 
-      <QuotaBar quota={quota} cost={searchCost} now={now} />
+      <QuotaBar quota={quota} cost={searchCost} now={now} wantsRemote={workModes.includes("remote")} nextRoles={nextRoles} />
 
       {onlyRemotive && (
         <div className="mt-5 flex items-start gap-3 rounded-2xl border border-brand-100 bg-brand-50/60 p-4 text-sm text-brand-900">

@@ -2,7 +2,7 @@ export type WorkMode = "remote" | "hybrid" | "onsite" | "unknown";
 
 /** Every job source is converted into this ONE shape ("normalised"), so the rest of the app doesn't care where a job came from. */
 export interface NormalizedJob {
-  source: "remotive" | "adzuna" | "jsearch";
+  source: "remotive" | "adzuna" | "jsearch" | "himalayas" | "jobicy" | "remoteok";
   externalId: string;
   title: string;
   companyName: string;

@@ -17,13 +17,14 @@ export default async function JobsPage() {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const [{ data: matches }, { data: lastSearch }, { data: profile }, { data: prefs }, { data: sourceRows }, quota] = await Promise.all([
+  const [{ data: matches }, { data: lastSearch }, { data: profile }, { data: prefs }, { data: sourceRows }, quota, { count: searchIndex }] = await Promise.all([
     supabase.from("job_matches").select(MATCH_SELECT).eq("user_id", user!.id).order("score", { ascending: false }).limit(300).returns<MatchView[]>(),
     supabase.from("job_searches").select("created_at").eq("user_id", user!.id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("profiles").select("target_roles, location").eq("id", user!.id).single(),
     supabase.from("preferences").select("work_modes, locations, currency").eq("user_id", user!.id).maybeSingle(),
     supabase.from("job_source_settings").select("source, enabled").eq("user_id", user!.id),
     getQuotaSnapshot(supabase, user!.id),
+    supabase.from("job_searches").select("id", { count: "exact", head: true }).eq("user_id", user!.id),
   ]);
 
   // Same plan the search will use, so we can show its cost up front
@@ -34,6 +35,7 @@ export default async function JobsPage() {
     workModes: prefs?.work_modes?.length ? prefs.work_modes : ["remote", "hybrid", "onsite"],
     locations: prefs?.locations ?? [],
     country: guessCountry(prefs?.currency ?? null, profile?.location ?? null),
+    searchIndex: searchIndex ?? 0,
     enabled,
     adzunaReady: adzunaConfigured(),
     jsearchReady: jsearchConfigured() && !quota.jsearch.exhausted,
@@ -48,7 +50,12 @@ export default async function JobsPage() {
       locations={prefs?.locations ?? []}
       extraSources={{ adzuna: adzunaConfigured(), jsearch: jsearchConfigured() }}
       quota={quota}
-      searchCost={{ remotive: plan.remotive.length, adzuna: plan.adzuna.length, jsearch: plan.jsearch.length }}
+      searchCost={{
+        remotive: plan.remotive.length + plan.himalayas.length + plan.jobicy.length + plan.remoteok.length,
+        adzuna: plan.adzuna.length,
+        jsearch: plan.jsearch.length,
+      }}
+      nextRoles={plan.roles}
     />
   );
 }

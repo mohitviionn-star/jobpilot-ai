@@ -3,9 +3,13 @@ import {
   dedupeHash,
   hardFilter,
   jsearchConfigured,
+  pickForScoring,
   preScore,
   searchAdzuna,
+  searchHimalayas,
+  searchJobicy,
   searchJSearch,
+  searchRemoteOk,
   searchRemotive,
   type NormalizedJob,
   type SearchQuery,
@@ -13,7 +17,7 @@ import {
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { scoreJobs } from "@/lib/ai/match-jobs";
-import { buildSearchPlan, guessCountry, publisherAllowed } from "@/lib/jobs/search-plan";
+import { buildSearchPlan, guessCountry, PLAN_SOURCES, publisherAllowed } from "@/lib/jobs/search-plan";
 import { getQuotaSnapshot, MAX_SEARCHES_PER_HOUR, recordAdzunaCalls, recordJSearchQuota } from "@/lib/jobs/quota";
 import type { ApiQuota } from "@jobpilot/jobs";
 import type { PreferencesRow, ProfileRow, ResumeRow } from "@/lib/types";
@@ -77,11 +81,14 @@ export async function POST() {
         const workModes = prefs?.work_modes?.length ? prefs.work_modes : ["remote", "hybrid", "onsite"];
         const enabled = (s: string) => sourceRows?.find((r) => r.source === s)?.enabled ?? true;
         const country = guessCountry(prefs?.currency ?? null, profile.location);
+        // how many searches this user ran before: rotates roles and cities across searches
+        const { count: searchIndex } = await supabase.from("job_searches").select("id", { count: "exact", head: true }).eq("user_id", user.id);
         const plan = buildSearchPlan({
           roles,
           workModes,
           locations: prefs?.locations ?? [],
           country,
+          searchIndex: searchIndex ?? 0,
           enabled,
           adzunaReady: adzunaConfigured(),
           // skip JSearch when its free monthly quota is used up (saves a pointless failing call)
@@ -92,7 +99,7 @@ export async function POST() {
           send({ type: "source", source: "JSearch (LinkedIn · Indeed · Naukri…)", count: 0, error: `Free monthly quota used up. Resets ${reset}` });
         }
 
-        const sourcesUsed = (Object.keys(plan) as (keyof typeof plan)[]).filter((k) => plan[k].length);
+        const sourcesUsed = PLAN_SOURCES.filter((k) => plan[k].length);
         if (!sourcesUsed.length) {
           send({ type: "error", message: "No job sources are available for your settings. Turn on a source in Connectors → Job sources." });
           return controller.close();
@@ -106,12 +113,11 @@ export async function POST() {
         searchId = searchRow?.id ?? null;
 
         // ---- fetch all sources in parallel ----
-        const searchedRoles = roles.slice(0, 3); // free API quotas: top 3 roles per search
-        const skippedNote = roles.length > 3 ? ` (first 3 of your ${roles.length} target roles)` : "";
+        const rotationNote = plan.allRoles.length > plan.roles.length ? ` (${plan.roles.length} of your ${plan.allRoles.length} roles; the others are searched next time)` : "";
         send({
           type: "step",
           step: "fetch",
-          message: `Searching ${sourcesUsed.length} source${sourcesUsed.length > 1 ? "s" : ""} for ${searchedRoles.join(", ")}${skippedNote}`,
+          message: `Searching ${sourcesUsed.length} sources for ${plan.roles.join(", ")}${rotationNote}, prioritising ${workModes.join(" > ")}`,
         });
         const runSource = async (name: string, queries: SearchQuery[], fn: (q: SearchQuery) => Promise<NormalizedJob[]>) => {
           if (!queries.length) return [];
@@ -125,6 +131,9 @@ export async function POST() {
         const fetched = (
           await Promise.all([
             runSource("Remotive", plan.remotive, searchRemotive),
+            runSource("Himalayas", plan.himalayas, searchHimalayas),
+            runSource("Jobicy", plan.jobicy, searchJobicy),
+            runSource("RemoteOK", plan.remoteok, searchRemoteOk),
             runSource("Adzuna", plan.adzuna, searchAdzuna),
             runSource("JSearch (LinkedIn · Indeed · Naukri…)", plan.jsearch, (q) =>
               searchJSearch(q, (qt) => {
@@ -154,6 +163,7 @@ export async function POST() {
         const { kept, dropped } = hardFilter([...byHash.values()], {
           workModes: workModes as ("remote" | "hybrid" | "onsite")[],
           locations: prefs?.locations ?? [],
+          country,
           excludedCompanies: prefs?.excluded_companies ?? [],
           minSalary: prefs?.min_salary ?? null,
           salaryCurrency: prefs?.currency ?? null,
@@ -203,12 +213,12 @@ export async function POST() {
           (existing ?? []).filter((m) => Date.now() - new Date(m.matched_at).getTime() < RESCORE_AFTER_DAYS * 86_400_000).map((m) => m.job_id),
         );
         const skills = resume?.parsed_json?.skills ?? [];
-        const toScore = kept
+        // ranked by keyword fit + the user's OWN work-mode priority, then AI places are shared
+        // fairly across their ranked modes (the #1 mode is favoured, the others aren't locked out)
+        const candidates = kept
           .filter((j) => !fresh.has(idByHash.get(dedupeHash(j.companyName, j.title, j.location))!))
-          .map((j) => ({ j, s: preScore(j, roles, skills) }))
-          .sort((a, b) => b.s - a.s)
-          .slice(0, MAX_AI_SCORED)
-          .map((x) => x.j);
+          .map((j) => ({ job: j, score: preScore(j, plan.allRoles, skills, workModes) }));
+        const toScore = pickForScoring(candidates, workModes, MAX_AI_SCORED).map((x) => x.job);
 
         // ---- AI scoring ----
         send({ type: "step", step: "score", message: `AI is reading ${toScore.length} job descriptions against your resume` });
