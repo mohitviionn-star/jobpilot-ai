@@ -4,50 +4,82 @@
 | Plan type | Works? | Why |
 |-----------|--------|-----|
 | Shared / Web hosting | ❌ | No long-running Node workers, Redis or Chromium |
-| Hostinger Node.js web app hosting | ⚠️ web only | Could host `apps/web`, but not the worker or the PDF renderer |
+| Hostinger Node.js web app hosting | ⚠️ web only | Could host `apps/web`, but not the Phase 3+ worker or the PDF renderer |
 | **KVM VPS (recommended: KVM 2 or higher, 2 vCPU / 8 GB RAM)** | ✅ | Full Docker: web, worker, Redis, MCP servers, Chromium |
 
-**Supabase stays on Supabase Cloud** (managed Postgres, Auth and Storage). Only our app containers run on the VPS.
+**Supabase stays on Supabase Cloud.** Only our app containers run on the VPS.
 
-## Containers (`infra/docker-compose.yml`)
-| Service | Image | Port |
-|---------|-------|------|
-| `caddy` | caddy:2 | 80/443 (public, automatic HTTPS) |
-| `web` | ghcr.io/<you>/jobpilot-web | 3000 (internal) |
-| `worker` | ghcr.io/<you>/jobpilot-worker (includes Playwright Chromium) | none |
-| `mcp` | ghcr.io/<you>/jobpilot-mcp (all MCP servers in one process at the start) | 4000 (internal only) |
-| `redis` | redis:7-alpine with AOF persistence | 6379 (internal only) |
+## What's in the repo
+| File | Purpose |
+|------|---------|
+| [apps/web/Dockerfile](../apps/web/Dockerfile) | Multi-stage production image (built from the repo root) |
+| [.dockerignore](../.dockerignore) | Keeps secrets and `node_modules` out of the image |
+| [infra/docker-compose.yml](../infra/docker-compose.yml) | `web` on `127.0.0.1:8170` (Redis is added in Phase 3) |
+| [infra/nginx/jobpilot.conf](../infra/nginx/jobpilot.conf) | Nginx site for `getjobpilot.ai` on the shared VPS (host Nginx owns 80/443 for all apps) |
+| [.github/workflows/ci.yml](../.github/workflows/ci.yml) | Typecheck, lint, build, then build the Docker image and smoke-test it, on every push/PR |
+| [.github/workflows/deploy.yml](../.github/workflows/deploy.yml) | Migrations → build image → push to GHCR → restart on VPS (off until `DEPLOY_ENABLED=true`) |
+| `/api/health` | Health check used by Docker and uptime monitors |
 
-## One-time server setup
-1. Hostinger hPanel → VPS → OS: **Ubuntu 24.04 with Docker** template
-2. Point DNS: `A app.yourdomain.com → VPS IP`
-3. SSH in:
+## Test the production image locally
+```bash
+docker build -f apps/web/Dockerfile -t jobpilot-web:local \
+  --build-arg NEXT_PUBLIC_SUPABASE_URL=https://<ref>.supabase.co \
+  --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_... \
+  --build-arg NEXT_PUBLIC_APP_URL=http://localhost:3001 .
+docker run --rm -p 3001:3000 --env-file .env.local jobpilot-web:local
+# open http://localhost:3001
+```
+(CI does the same build and smoke test on every push, so a local Docker isn't required.)
+
+## Our setup
+- **Domain:** `getjobpilot.ai` (+ `www.getjobpilot.ai`)
+- **VPS:** `srv1280455.hstgr.cloud`, KVM 4 (4 vCPU / 16 GB), **Mumbai**, Ubuntu 24.04, Docker, IP `88.222.213.55`
+- The VPS is **shared with other apps**:
+  - **Host Nginx** (not in Docker) owns ports 80/443 and proxies each domain to an app on `127.0.0.1:<port>`. Site files live in `/etc/nginx/sites-available/<domain>`.
+  - App folders live in `/opt/<app>`. JobPilot: **`/opt/jobpilot`**, port **`127.0.0.1:8170`**.
+  - ⚠️ Do **not** run `ufw enable` or install another proxy on 80/443. Other apps depend on the current setup.
+
+## One-time VPS setup
+1. **DNS** (wherever `getjobpilot.ai` is managed): `A @ → 88.222.213.55` and `A www → 88.222.213.55`.
+2. **SSH in** (`ssh root@88.222.213.55`), then:
    ```bash
-   adduser deploy && usermod -aG docker deploy
-   ufw allow OpenSSH && ufw allow 80 && ufw allow 443 && ufw enable
-   mkdir -p /opt/jobpilot && chown deploy /opt/jobpilot
+   mkdir -p /opt/jobpilot
    ```
-4. Copy `infra/docker-compose.yml`, `infra/Caddyfile` and `.env` to `/opt/jobpilot`
-5. `docker compose up -d`
+3. **Copy** `infra/docker-compose.yml` to `/opt/jobpilot/docker-compose.yml`.
+4. **Create `/opt/jobpilot/.env`** (`chmod 600`) with the production values (same names as `.env.example`), including
+   `NEXT_PUBLIC_APP_URL=https://getjobpilot.ai`.
+5. **Nginx site:** copy `infra/nginx/jobpilot.conf` to `/etc/nginx/sites-available/getjobpilot.ai`, then:
+   ```bash
+   ln -s /etc/nginx/sites-available/getjobpilot.ai /etc/nginx/sites-enabled/
+   nginx -t && systemctl reload nginx          # nginx -t checks the config first: never reload a broken config
+   certbot --nginx -d getjobpilot.ai -d www.getjobpilot.ai   # free HTTPS certificate + auto-renewal
+   ```
+6. **Let the VPS pull private images:** create a GitHub token (classic, `read:packages` scope) for `mohitviionn-star`, then
+   `docker login ghcr.io -u mohitviionn-star` (paste the token as the password).
+7. **SSH key for GitHub Actions:** `ssh-keygen -t ed25519 -f ~/gha_jobpilot -N ""`, append `~/gha_jobpilot.pub` to `/root/.ssh/authorized_keys`, and put the private key in the `VPS_SSH_KEY` secret. Then delete the private key file from the server.
 
-## CI/CD (GitHub Actions)
-On push to `main`:
-1. Lint, typecheck and test
-2. Build `web`, `worker` and `mcp` images and push them to GHCR
-3. Run `supabase db push` (migrations)
-4. SSH to the VPS: `cd /opt/jobpilot && docker compose pull && docker compose up -d`
+## Turn on auto-deploy (GitHub → repo → Settings → Secrets and variables → Actions)
+| Type | Name | Value |
+|------|------|-------|
+| Variable | `DEPLOY_ENABLED` | `true` |
+| Variable | `APP_URL` | `https://getjobpilot.ai` |
+| Variable | `NEXT_PUBLIC_SUPABASE_URL` | your Supabase URL |
+| Variable | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | publishable key |
+| Secret | `VPS_HOST` | `88.222.213.55` |
+| Secret | `VPS_USER` | `root` |
+| Secret | `VPS_SSH_KEY` | contents of `gha_jobpilot` (private key) |
+| Secret | `SUPABASE_DB_URL` | session pooler URL (with password) |
 
-Secrets go in GitHub → Settings → Secrets: `VPS_HOST`, `VPS_SSH_KEY`, `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`.
+After that, every push to `main` goes **CI → migrations → image build → VPS restart**.
 
-## Caddyfile
-```
-app.yourdomain.com {
-  reverse_proxy web:3000
-}
-```
+## Supabase settings for production
+Authentication → URL Configuration:
+- Site URL: `https://getjobpilot.ai`
+- Redirect URLs: keep `http://localhost:3000/**` and add `https://getjobpilot.ai/**`
 
 ## Operations
+- **Logs:** `cd /opt/jobpilot && docker compose logs -f web`
+- **Restart:** `docker compose restart web`
+- **Roll back:** `IMAGE_TAG=<older-commit-sha> docker compose up -d`
 - **Backups:** Supabase daily backups (Pro plan) plus weekly Hostinger VPS snapshots
-- **Logs:** `docker compose logs -f worker`, and Sentry for errors
-- **Scaling path:** add more `worker` replicas (`docker compose up -d --scale worker=3`), then move Redis to a managed service, then add a second VPS
-- **OAuth redirect URIs** must use `https://app.yourdomain.com/api/connect/{provider}/callback`
+- **Scaling path:** more `worker` replicas (Phase 3+), then managed Redis, then a second VPS

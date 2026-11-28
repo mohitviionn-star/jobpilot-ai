@@ -26,7 +26,7 @@ Estimates assume one full-stack developer working with AI assistance.
   - Resume upload (PDF/DOCX) to Supabase Storage `resumes/`
 - [ ] Resume parser: send the PDF to Claude (document input) and get structured `resume_json` back (structured outputs): experience, skills, education, projects, achievements
 - [ ] Editable "Master Profile" page (the source of truth for every agent)
-- [ ] `infra/`: Dockerfiles, docker-compose (web + redis), Caddy
+- [x] `infra/`: Dockerfile, docker-compose, Nginx site + certbot
 - [ ] Hostinger VPS provisioned and CI/CD from GitHub Actions ([DEPLOYMENT.md](DEPLOYMENT.md))
 
 ### Exit criteria

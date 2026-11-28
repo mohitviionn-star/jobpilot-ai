@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /$
+Disallow: /dashboard
+Disallow: /profile
+Disallow: /onboarding
+Disallow: /settings
+Disallow: /api/

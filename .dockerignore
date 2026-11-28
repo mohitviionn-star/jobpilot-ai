@@ -1,0 +1,14 @@
+# Keep the Docker build small and NEVER copy secrets into an image
+**/node_modules
+**/.next
+**/.turbo
+**/dist
+.git
+.github
+.env
+.env.*
+!.env.example
+docs
+infra
+supabase/.temp
+*.log

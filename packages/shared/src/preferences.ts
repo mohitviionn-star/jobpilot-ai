@@ -1,4 +1,4 @@
-﻿import { z } from "zod/v4";
+import { z } from "zod/v4";
 
 /** What kind of jobs the user wants. Used for filtering and ranking in Phase 3. */
 

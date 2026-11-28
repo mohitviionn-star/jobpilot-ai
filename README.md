@@ -31,7 +31,7 @@ You never have to open the third-party platforms. JobPilot works with them throu
 | AI | **Claude API** (`@anthropic-ai/sdk`), default model `claude-opus-5-5` | Agents, tool use, web search/fetch, PDF understanding |
 | Tools layer | **MCP servers** (`@modelcontextprotocol/sdk`): Gmail, LinkedIn, Apollo, Jobs, Resume | One tool interface shared by the chat copilot and the pipeline agents |
 | PDF | HTML resume templates rendered by **Playwright (Chromium)** | Good-looking ATS-friendly PDFs |
-| Hosting | **Hostinger KVM VPS** + Docker Compose + Caddy (auto HTTPS) | Hostinger shared hosting can't run workers or Chromium. A VPS can. |
+| Hosting | **Hostinger KVM VPS** + Docker Compose behind host Nginx + certbot (HTTPS) | Hostinger shared hosting can't run workers or Chromium. A VPS can. |
 | CI/CD | GitHub Actions to GHCR to SSH deploy | Push to `main` and it's live |
 
 ---
@@ -55,7 +55,7 @@ jobpilot-ai/
 │   └── seed.sql
 ├── infra/
 │   ├── docker-compose.yml
-│   ├── Caddyfile
+│   ├── nginx/jobpilot.conf
 │   └── docker/              # Dockerfiles for web, worker, mcp
 ├── docs/                    # All planning docs (start with PHASES.md)
 ├── .env.example

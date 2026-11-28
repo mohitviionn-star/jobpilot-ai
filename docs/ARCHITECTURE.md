@@ -4,7 +4,7 @@
 
 ```
                           ┌──────────────────────── Hostinger VPS (Docker Compose) ────────────────────────┐
- Browser ──HTTPS──► Caddy ┤                                                                                │
+ Browser ──HTTPS──► Nginx ┤                                                                                │
                           │  apps/web (Next.js)          apps/worker (Node)            MCP servers         │
                           │  ─ UI / API routes   ──►     ─ BullMQ consumers   ──MCP──► ─ gmail            │
                           │  ─ OAuth callbacks   enqueue ─ Agent orchestrator          ─ linkedin         │

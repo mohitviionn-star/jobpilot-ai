@@ -1,0 +1,35 @@
+# =====================================================================
+# JobPilot production stack on the Hostinger VPS (lives at /opt/jobpilot)
+#   docker compose pull && docker compose up -d
+#
+# This server already runs Nginx on the host (ports 80/443) for all apps.
+# Like the other apps, JobPilot listens ONLY on 127.0.0.1 and Nginx forwards
+# the JobPilot domain to it (see infra/nginx/jobpilot.conf).
+# Secrets come from /opt/jobpilot/.env (never committed).
+# =====================================================================
+
+name: jobpilot
+
+services:
+  web:
+    image: ghcr.io/mohitviionn-star/jobpilot-web:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:8170:3000"   # private: only reachable from this server (via Nginx)
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 768m          # shared server: cap our memory use
+
+  # Redis arrives in Phase 3 (job queues for the AI agent worker)
+  # redis:
+  #   image: redis:7-alpine
+  #   restart: unless-stopped
+  #   command: ["redis-server", "--appendonly", "yes"]
+  #   volumes: [redis_data:/data]
