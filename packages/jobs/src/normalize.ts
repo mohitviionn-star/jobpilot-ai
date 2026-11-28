@@ -39,10 +39,24 @@ function simplify(s: string | null | undefined) {
     .trim();
 }
 
+/**
+ * Title "core" for duplicate detection. Boards decorate titles differently:
+ *   "Frontend Engineer React JS (Indore)", "Frontend Engineer React JS - Indore", "React Developer | Remote"
+ * so we drop bracketed text, the city name, and location/work-mode words after a separator.
+ */
+export function titleKey(title: string, location: string | null) {
+  const city = simplify(location).split(" ")[0] ?? "";
+  let t = title.toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]/g, " "); // (Indore), [Remote]
+  t = t.replace(/\s[-–|,@]\s*(remote|hybrid|on-?site|wfh|work from home|india|[a-z]+,?\s*(india|madhya pradesh|maharashtra|karnataka))\s*$/g, " ");
+  t = simplify(t);
+  if (city.length > 2) t = t.replace(new RegExp(`\\b${city}\\b`, "g"), " ");
+  return t.replace(/\b(remote|hybrid|onsite|wfh)\b/g, " ").replace(/\s+/g, " ").trim();
+}
+
 /** Same job posted on two boards -> same hash -> stored once. */
 export function dedupeHash(company: string, title: string, location: string | null) {
   const city = simplify(location).split(" ")[0] ?? "";
-  return createHash("sha1").update(`${simplify(company)}|${simplify(title)}|${city}`).digest("hex");
+  return createHash("sha1").update(`${simplify(company)}|${titleKey(title, location)}|${city}`).digest("hex");
 }
 
 export function domainFromUrl(url: string | null | undefined): string | null {
