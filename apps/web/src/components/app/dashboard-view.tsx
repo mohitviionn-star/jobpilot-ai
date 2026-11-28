@@ -5,6 +5,7 @@ import { motion, type Variants } from "motion/react";
 import { ArrowRight, Bot, Briefcase, CheckCircle2, Circle, FileText, Mail, MapPin, Plug, Rocket, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/card";
 import { TiltCard } from "@/components/ui/tilt-card";
+import { useIsClient } from "@/components/ui/local-time";
 import type { PreferencesRow, ProfileRow, ResumeRow } from "@/lib/types";
 
 const container: Variants = { hidden: {}, show: { transition: { staggerChildren: 0.08 } } };
@@ -13,7 +14,9 @@ const item: Variants = {
   show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: [0.22, 1, 0.36, 1] } },
 };
 
-function greeting() {
+/** Depends on the viewer's local clock, so it's only computed in the browser (see useIsClient). */
+function greeting(isClient: boolean) {
+  if (!isClient) return "Welcome back";
   const h = new Date().getHours();
   return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 }
@@ -73,12 +76,13 @@ export function DashboardView({
   ];
   const strength = Math.round((checks.filter((c) => c.done).length / checks.length) * 100);
   const firstName = profile.full_name?.split(" ")[0] ?? "pilot";
+  const isClient = useIsClient();
   const parsed = resume?.parsed_json;
 
   return (
     <motion.div variants={container} initial="hidden" animate="show" className="space-y-6">
       <motion.div variants={item}>
-        <p className="text-sm font-medium text-muted">{greeting()},</p>
+        <p className="text-sm font-medium text-muted">{greeting(isClient)},</p>
         <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">{firstName} 👋</h1>
       </motion.div>
 

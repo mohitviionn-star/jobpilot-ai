@@ -27,6 +27,7 @@ import {
 import type { JobMatchStatus } from "@jobpilot/shared";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/card";
+import { LocalTime, useIsClient } from "@/components/ui/local-time";
 import { setMatchStatus } from "@/lib/actions/jobs";
 import { cn } from "@/lib/utils";
 
@@ -151,7 +152,8 @@ function JobCard({
 }) {
   const j = match.job;
   const salary = formatSalary(j);
-  const posted = timeAgo(j.posted_at);
+  const isClient = useIsClient();
+  const posted = isClient ? timeAgo(j.posted_at) : null; // time-relative text only in the browser
   const tone = scoreTone(match.score);
 
   return (
@@ -520,7 +522,11 @@ export function JobsView({
             {workModes.length > 0 && <> · {workModes.join(" > ")}</>}
             {locations.length > 0 && <> · {locations.slice(0, 3).join(", ")}</>}
           </p>
-          {lastSearchAt && <p className="mt-1 text-xs text-slate-400">Last search: {new Date(lastSearchAt).toLocaleString()}</p>}
+          {lastSearchAt && (
+            <p className="mt-1 text-xs text-slate-400">
+              Last search: <LocalTime iso={lastSearchAt} />
+            </p>
+          )}
         </div>
         <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
           <Button size="lg" onClick={runSearch} loading={running} className="bg-gradient-to-r from-brand-600 to-violet-600">

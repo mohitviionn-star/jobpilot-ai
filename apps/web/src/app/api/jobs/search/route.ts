@@ -100,7 +100,13 @@ export async function POST() {
         searchId = searchRow?.id ?? null;
 
         // ---- fetch all sources in parallel ----
-        send({ type: "step", step: "fetch", message: `Searching ${sourcesUsed.length} source${sourcesUsed.length > 1 ? "s" : ""} for ${roles.join(", ")}` });
+        const searchedRoles = roles.slice(0, 3); // free API quotas: top 3 roles per search
+        const skippedNote = roles.length > 3 ? ` (first 3 of your ${roles.length} target roles)` : "";
+        send({
+          type: "step",
+          step: "fetch",
+          message: `Searching ${sourcesUsed.length} source${sourcesUsed.length > 1 ? "s" : ""} for ${searchedRoles.join(", ")}${skippedNote}`,
+        });
         const runSource = async (name: string, queries: SearchQuery[], fn: (q: SearchQuery) => Promise<NormalizedJob[]>) => {
           if (!queries.length) return [];
           const settled = await Promise.allSettled(queries.map(fn));
