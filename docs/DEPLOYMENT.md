@@ -32,7 +32,7 @@ docker run --rm -p 3001:3000 --env-file .env.local jobpilot-web:local
 (CI does the same build and smoke test on every push, so a local Docker isn't required.)
 
 ## Our setup
-- **Domain:** `jobpilot.datallmai.com` (free subdomain of the existing `datallmai.com`; can move to a dedicated domain later)
+- **Domain:** `jobpilot.datallmai.com` (free subdomain of `datallmai.com`, DNS at GoDaddy). **Temporary:** `jobpilot.88.222.213.55.nip.io` (works with no DNS setup)
 - **VPS:** `srv1280455.hstgr.cloud`, KVM 4 (4 vCPU / 16 GB), **Mumbai**, Ubuntu 24.04, Docker, IP `88.222.213.55`
 - The VPS is **shared with other apps**:
   - **Host Nginx** (not in Docker) owns ports 80/443 and proxies each domain to an app on `127.0.0.1:<port>`. Site files live in `/etc/nginx/sites-available/<domain>`.
