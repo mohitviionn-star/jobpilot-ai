@@ -98,16 +98,16 @@ Estimates assume one full-stack developer working with AI assistance.
 **Goal:** for each selected job, an agent researches the company and produces a tailored resume PDF.
 
 ### Tasks
-- [ ] Orchestrator: `pipeline_runs` (one per batch) → `job_pipelines` (one per job) → `pipeline_steps` (checkpointed state machine, see ARCHITECTURE.md)
-- [ ] BullMQ queues with concurrency limits, exponential-backoff retries and idempotent steps
-- [ ] **Company Research Agent** (Claude + web search/fetch): what the company does, products, recent news and funding, tech stack, culture, the team behind the role, and talking points that link the user's background to the company. Output is a structured `company_research` record with sources.
-- [ ] **Resume Tailor Agent**: rewrites summary and bullet emphasis and reorders skills to match the JD's keywords. **Never invents experience.** Output is `resume_variant_json` plus a change log.
-- [ ] ATS keyword-coverage score (before → after)
-- [ ] PDF renderer (Playwright + 2–3 HTML templates) saved to Storage `tailored-resumes/{user}/{job}.pdf`
-- [ ] Job Workspace page: research brief, resume diff, PDF preview and download, a regenerate button
+- [x] Orchestrator: `job_pipelines` (one per job) with checkpointed per-step state; finished steps are skipped on retry *(batch-level `pipeline_runs` comes with Phase 6)*
+- [ ] ⏸️ BullMQ queue + worker: moved to Phase 6 (daily batches). Phase 4 runs one job at a time in the background on the web server.
+- [x] **Company Research Agent** (Claude + web search/fetch): what the company does, products, recent news and funding, tech stack, culture, the team behind the role, and talking points that link the user's background to the company. Output is a structured `company_research` record with sources.
+- [x] **Resume Tailor Agent**: rewrites summary and bullet emphasis and reorders skills to match the JD's keywords. **Never invents experience** (enforced by code guards: identities/dates fixed, no new skills, no new numbers). Output is `resume_variant_json` plus a change log.
+- [x] ATS keyword-coverage score (before → after), with honest "missing keywords"
+- [x] PDF renderer: ~~Playwright~~ → **@react-pdf/renderer** (no headless browser), ATS-friendly template, saved to private `tailored-resumes/{user}/{job}.pdf`
+- [x] Job Workspace page: live agent stepper, research brief, resume diff, PDF preview and download, re-run/retry
 
 ### Exit criteria
-✅ Select 5 jobs → 5 research briefs + 5 tailored PDFs, all visible in the UI, and one forced failure retries without blocking the rest.
+✅ Run the agents on any job → research brief + tailored PDF visible in the UI; failed steps retry without redoing finished ones. (**Phase 4 done 2026-11-29**, one job at a time; batches of 5+ in Phase 6. Notes: [learning/PHASE-4.md](learning/PHASE-4.md))
 
 ---
 
