@@ -126,11 +126,15 @@ Estimates assume one full-stack developer working with AI assistance.
 - [x] Gmail draft: a MIME message with the tailored PDF attached, saved as a **draft** (never sent)
 - [x] `outreach_emails` (status `written` → `drafted`, Gmail ids) + `outreach_runs` progress table
 - [x] Job Workspace **Outreach** tab: contact cards with how each email was confirmed + proof link, email previews, "Open in Gmail"
-- [ ] First real end-to-end run checked by the user, then learning notes ([learning/PHASE-5.md](learning/PHASE-5.md))
+- [x] Company website discovery when the job board doesn't provide it (job boards / LinkedIn rejected)
+- [x] **Apply manually** page: good matches with no confirmed email, with the apply link, the tailored resume, LinkedIn contacts and an "I applied" tracker
+- [x] **Agent runs** page: every job the crew/outreach worked on, with counts, per-step status and filters
+- [x] First real end-to-end run checked by the user; learning notes: [learning/PHASE-5.md](learning/PHASE-5.md)
 - [ ] ⏸️ `gmail` MCP tool `create_draft`: with Phase 2 (Copilot/MCP)
+- [ ] ⏸️ Running N jobs at once: Phase 6 (queue + daily autopilot)
 
 ### Exit criteria
-✅ Pick N jobs → for each, 3 decision makers → emails found → 3 drafts with PDF attached appear in Gmail, without anyone opening LinkedIn, Apollo or Gmail during the run.
+✅ Pick a job → 3 decision makers → confirmed emails → 3 drafts with the PDF attached appear in Gmail, without opening LinkedIn, Hunter or Gmail during the run. (**Phase 5 done 2026-11-29**, one job at a time; first real run: Mercor → 3 Hunter-verified contacts, 3 drafts, 1 Hunter credit. Notes: [learning/PHASE-5.md](learning/PHASE-5.md))
 
 ---
 

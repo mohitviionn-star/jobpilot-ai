@@ -8,7 +8,8 @@
 |----------|----------------------|----------------|-----------------------|
 | **Gmail** | Google OAuth | Create drafts with attachments, read threads (opt-in) | `gmail.compose` is a **restricted scope**. Up to 100 test users until Google verification plus a security assessment pass (Phase 7). |
 | **LinkedIn** | LinkedIn OAuth (OpenID Connect + *Share on LinkedIn*) | Sign-in identity, name, email, photo. **Publish posts** for the member (`w_member_social`). | **Reading your past posts** (`r_member_social`) and **job search** are partner-only APIs. Workaround below. |
-| **Apollo.io** | User pastes **their own API key** | People search by company and title, person enrichment (emails), org data | Uses the user's Apollo credits and plan limits. Show credit usage. |
+| **Apollo.io** | User pastes **their own API key** | People search by company and title, person enrichment (emails), org data | **The free plan blocks people/enrichment APIs** (checked 2026-11-29), so Apollo is optional and not used by outreach today. |
+| **Hunter.io** | User pastes **their own API key** (encrypted) | Domain search (public people + emails), email finder, **email verifier** | Free plan has a small monthly credit allowance; signup needs a work email. Optional and fail-safe: a bad key marks the card "Reconnect needed" and outreach continues without it. **Only `valid` emails get drafts.** |
 | **Indeed** | Job-source toggle (no user login) | Indeed listings via aggregator APIs | Indeed has no open job-search API for new partners. |
 | **Naukri.com** | Job-source toggle (no user login) | Naukri-listed roles via aggregators where available, plus direct company ATS boards | No public API. Coverage depends on the aggregator. |
 | **Company ATS boards** | Built-in (no login) | Greenhouse, Lever and Ashby public job-board APIs | Free, reliable, and the freshest data straight from the company |

@@ -82,7 +82,9 @@ function ContactCard({ c, i }: { c: ContactView; i: number }) {
       {c.draft && (
         <div className="mt-4 rounded-xl bg-canvas p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm font-semibold">✉️ {c.draft.subject}</p>
+            <p className="flex items-center gap-1.5 text-sm font-semibold">
+              <Mail className="size-4 shrink-0 text-brand-500" /> {c.draft.subject}
+            </p>
             <div className="flex gap-2">
               <button onClick={() => setOpen((o) => !o)} className="cursor-pointer text-xs font-semibold text-brand-600 hover:underline">
                 {open ? "Hide" : "Preview"}
