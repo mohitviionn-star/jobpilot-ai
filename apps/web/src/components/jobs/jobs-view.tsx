@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
   AlertTriangle,
+  Bot,
   Bookmark,
   BookmarkCheck,
   Briefcase,
@@ -245,7 +247,16 @@ function JobCard({
           Apply <ExternalLink className="size-3.5" />
         </a>
       </div>
-      <p className="mt-2 text-right text-[10px] text-slate-400">via {j.publisher ?? j.source}</p>
+      <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400">
+        {match.status === "in_pipeline" ? (
+          <Link href={`/jobs/${match.job_id}`} onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 font-semibold text-brand-700 hover:bg-brand-100">
+            <Bot className="size-3" /> Agents ran · open workspace
+          </Link>
+        ) : (
+          <span />
+        )}
+        <span>via {j.publisher ?? j.source}</span>
+      </div>
     </motion.article>
   );
 }
@@ -321,17 +332,20 @@ function JobDrawer({ match, onClose, onStatus }: { match: MatchView; onClose: ()
           <Button variant="ghost" size="sm" onClick={() => onStatus("applied")} disabled={match.status === "applied"}>
             <CheckCircle2 className="size-4" /> {match.status === "applied" ? "Marked applied" : "Mark as applied"}
           </Button>
-          <span className="ml-auto hidden text-xs text-muted sm:block" title="Phase 4">
-            🤖 Agent crew (research + tailored resume) arrives in Phase 4
-          </span>
           <a
             href={j.apply_url}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700"
+            className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-xl border border-line bg-white px-3 text-sm font-semibold hover:bg-canvas"
           >
             Apply <ExternalLink className="size-3.5" />
           </a>
+          <Link
+            href={`/jobs/${match.job_id}`}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-brand-600 to-violet-600 px-4 text-sm font-semibold text-white shadow-lg shadow-brand-600/25 hover:opacity-95"
+          >
+            <Bot className="size-4" /> {match.status === "in_pipeline" ? "Open workspace" : "Run AI agents"}
+          </Link>
         </div>
       </motion.aside>
     </>

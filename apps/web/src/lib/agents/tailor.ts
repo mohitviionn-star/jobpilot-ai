@@ -43,10 +43,19 @@ function resumeText(r: Resume) {
   return norm([r.headline, r.summary, r.skills.join(" "), ...r.experience.flatMap((e) => [e.title, ...e.bullets]), ...r.projects.map((p) => `${p.name} ${p.description} ${p.technologies.join(" ")}`)].join(" "));
 }
 
-/** Keyword is "covered" if all its words appear in the resume text. */
+/** Filler words that shouldn't decide whether a keyword is covered ("Frontend development" ≈ "frontend"). */
+const GENERIC = new Set(["development", "developer", "experience", "skills", "knowledge", "strong", "good", "proficiency", "understanding", "ability", "working", "with", "and", "of", "in", "the", "a", "web"]);
+
+/**
+ * Keyword is "covered" if its meaningful words appear in the resume.
+ * "HTML/CSS" or "React or Vue" count if ANY alternative is present.
+ */
 function covered(keyword: string, text: string) {
-  const words = norm(keyword).split(" ").filter(Boolean);
-  return words.length > 0 && words.every((w) => text.includes(w));
+  const alternatives = keyword.split(/\s*(?:\/|\bor\b|,)\s*/i).filter(Boolean);
+  return alternatives.some((alt) => {
+    const words = norm(alt).split(" ").filter((w) => w && !GENERIC.has(w));
+    return words.length > 0 && words.every((w) => new RegExp(`(^| )${w.replace(/[.+#]/g, "\\$&")}( |$)`).test(text));
+  });
 }
 
 export async function tailorResume(master: Resume, job: { title: string; company_name: string; description: string }, brief: CompanyBrief | null): Promise<TailorResult> {

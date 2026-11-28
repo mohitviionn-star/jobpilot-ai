@@ -1,0 +1,112 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { PIPELINE_STEPS, type CompanyBrief, type PipelineStep, type Resume, type StepState } from "@jobpilot/shared";
+import { researchCompany } from "./research";
+import { tailorResume } from "./tailor";
+import { renderResumePdf } from "@/lib/pdf/resume-pdf";
+
+/**
+ * Runs the agent crew for ONE job: research -> tailor -> pdf.
+ * - Each step's status is saved, so the page can show live progress.
+ * - Steps whose output already exists are skipped, so a failed run can be retried cheaply.
+ * - Uses the ADMIN client (server-only); every query is filtered by userId.
+ */
+
+type Steps = Partial<Record<PipelineStep, StepState>>;
+
+export async function runPipeline(admin: SupabaseClient, userId: string, jobId: string, opts: { force?: boolean } = {}) {
+  const now = () => new Date().toISOString();
+  let steps: Steps = Object.fromEntries(PIPELINE_STEPS.map((s) => [s, { status: "pending" }]));
+
+  const save = async (patch: Record<string, unknown>) => {
+    await admin.from("job_pipelines").update(patch).eq("user_id", userId).eq("job_id", jobId);
+  };
+  const setStep = async (step: PipelineStep, state: StepState) => {
+    steps = { ...steps, [step]: state };
+    await save({ steps, current_step: step, status: "running" });
+  };
+
+  try {
+    await save({ status: "running", steps, error: null });
+
+    // ---- load everything the agents need ----
+    const [{ data: job }, { data: resumeRow }] = await Promise.all([
+      admin.from("jobs").select("id, title, company_name, company_domain, location, description, apply_url").eq("id", jobId).single(),
+      admin.from("resumes").select("id, parsed_json").eq("user_id", userId).eq("is_master", true).maybeSingle(),
+    ]);
+    if (!job) throw new Error("Job not found");
+    const master = resumeRow?.parsed_json as Resume | null;
+    if (!master) throw new Error("Upload and parse your resume first (Profile → Resume).");
+
+    if (opts.force) {
+      await Promise.all([
+        admin.from("company_research").delete().eq("user_id", userId).eq("job_id", jobId),
+        admin.from("resume_variants").delete().eq("user_id", userId).eq("job_id", jobId),
+      ]);
+    }
+
+    // ---- 1. research ----
+    let brief: CompanyBrief | null = null;
+    const { data: existingResearch } = await admin.from("company_research").select("brief").eq("user_id", userId).eq("job_id", jobId).maybeSingle();
+    if (existingResearch) {
+      brief = existingResearch.brief as CompanyBrief;
+      await setStep("research", { status: "done", finished_at: now() });
+    } else {
+      await setStep("research", { status: "running", started_at: now() });
+      const result = await researchCompany(job, master);
+      brief = result.brief;
+      await admin.from("company_research").upsert(
+        { user_id: userId, job_id: jobId, company_name: job.company_name, brief, sources: brief.sources },
+        { onConflict: "user_id,job_id" },
+      );
+      await setStep("research", { status: "done", started_at: steps.research?.started_at, finished_at: now() });
+    }
+
+    // ---- 2. tailor ----
+    const { data: existingVariant } = await admin.from("resume_variants").select("variant_json, pdf_path").eq("user_id", userId).eq("job_id", jobId).maybeSingle();
+    let variant = existingVariant?.variant_json as Resume | undefined;
+    if (variant) {
+      await setStep("tailor", { status: "done", finished_at: now() });
+    } else {
+      await setStep("tailor", { status: "running", started_at: now() });
+      const t = await tailorResume(master, job, brief);
+      variant = t.variant;
+      await admin.from("resume_variants").upsert(
+        {
+          user_id: userId,
+          job_id: jobId,
+          master_resume_id: resumeRow!.id,
+          variant_json: t.variant,
+          change_log: t.changeLog,
+          keywords: t.keywords,
+          ats_before: t.atsBefore,
+          ats_after: t.atsAfter,
+          pdf_path: null,
+        },
+        { onConflict: "user_id,job_id" },
+      );
+      await setStep("tailor", { status: "done", started_at: steps.tailor?.started_at, finished_at: now() });
+    }
+
+    // ---- 3. pdf ----
+    if (existingVariant?.pdf_path && !opts.force) {
+      await setStep("pdf", { status: "done", finished_at: now() });
+    } else {
+      await setStep("pdf", { status: "running", started_at: now() });
+      const pdf = await renderResumePdf(variant!);
+      const path = `${userId}/${jobId}.pdf`;
+      const { error: upErr } = await admin.storage.from("tailored-resumes").upload(path, pdf, { contentType: "application/pdf", upsert: true });
+      if (upErr) throw new Error(`PDF upload failed: ${upErr.message}`);
+      await admin.from("resume_variants").update({ pdf_path: path }).eq("user_id", userId).eq("job_id", jobId);
+      await setStep("pdf", { status: "done", started_at: steps.pdf?.started_at, finished_at: now() });
+    }
+
+    await save({ status: "done", current_step: null, steps });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Pipeline failed";
+    console.error("[pipeline]", jobId, err);
+    const running = PIPELINE_STEPS.find((s) => steps[s]?.status === "running");
+    if (running) steps = { ...steps, [running]: { ...steps[running], status: "failed", error: message, finished_at: now() } };
+    await save({ status: "failed", error: message, steps });
+  }
+}
