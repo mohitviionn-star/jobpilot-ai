@@ -1,0 +1,25 @@
+# secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# deps & builds
+node_modules/
+.next/
+dist/
+build/
+.turbo/
+coverage/
+out/
+
+# supabase local
+supabase/.temp/
+supabase/.branches/
+
+# misc
+.DS_Store
+Thumbs.db
+*.log
+.vscode/*
+!.vscode/extensions.json
