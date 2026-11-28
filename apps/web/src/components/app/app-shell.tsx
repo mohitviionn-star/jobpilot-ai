@@ -4,13 +4,14 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { Bot, Briefcase, ClipboardCheck, LayoutDashboard, LogOut, Menu, Plug, Settings, UserRound, X } from "lucide-react";
+import { Bot, Briefcase, ClipboardCheck, LayoutDashboard, ListChecks, LogOut, Menu, Plug, Settings, UserRound, X } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/jobs", label: "Jobs", icon: Briefcase },
+  { href: "/runs", label: "Agent runs", icon: ListChecks },
   { href: "/apply", label: "Apply manually", icon: ClipboardCheck },
   { href: "/copilot", label: "AI Copilot", icon: Bot, soon: "P2" },
   { href: "/connectors", label: "Connectors", icon: Plug },
