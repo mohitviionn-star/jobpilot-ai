@@ -74,16 +74,17 @@ jobpilot-ai/
 | [docs/DATABASE.md](docs/DATABASE.md) | Supabase schema, RLS and storage buckets |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Step-by-step Hostinger VPS deployment |
 | [docs/IDEAS.md](docs/IDEAS.md) | Product ideas for full automation and better outcomes |
+| [docs/learning/](docs/learning/README.md) | 📚 Learning notes for each phase: what was built, why, and the theory behind it |
 
 ---
 
-## Quick start (after Phase 0 is built)
+## Quick start
 
 ```bash
 pnpm install
-cp .env.example .env            # fill in keys
-pnpm supabase db push           # apply migrations
-pnpm dev                        # web on :3000, worker + redis via docker compose
+cp .env.example .env.local      # fill in your keys
+pnpm db:push                    # apply database migrations to Supabase
+pnpm dev                        # website on http://localhost:3000
 ```
 
 ---
