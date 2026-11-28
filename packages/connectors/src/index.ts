@@ -6,3 +6,4 @@ export * from "./registry";
 export * from "./providers/google";
 export * from "./providers/linkedin";
 export * from "./providers/apollo";
+export * from "./providers/hunter";

@@ -43,7 +43,7 @@ export type TailorOutput = z.infer<typeof TailorOutputSchema>;
 
 // ------------------------------------------------------------------ Phase 5: outreach
 
-/** People found by web research (fallback when Apollo isn't available). */
+/** People + published emails found by web research. Code re-checks every email against its page. */
 export const WebPeopleSchema = z.object({
   people: z
     .array(
@@ -55,8 +55,16 @@ export const WebPeopleSchema = z.object({
       }),
     )
     .describe("Real people currently at the company, found on public pages. Max 8."),
-  public_contact_email: z.string().nullable().describe("A careers/HR/jobs email published by the company, if any"),
-  email_pattern: z.string().nullable().describe("Company email pattern if publicly evident, e.g. 'first.last@company.com'"),
+  published_emails: z
+    .array(
+      z.object({
+        email: z.string(),
+        purpose: z.string().describe("e.g. 'careers', 'HR', 'hiring manager (named)', 'general contact'"),
+        person_name: z.string().nullable().describe("If the page ties this email to a named person"),
+        source_url: z.string().describe("Exact page where the email is printed"),
+      }),
+    )
+    .describe("Emails the company itself publishes, copied exactly. Never constructed or guessed."),
 });
 export type WebPeople = z.infer<typeof WebPeopleSchema>;
 

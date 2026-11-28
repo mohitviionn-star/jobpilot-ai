@@ -14,6 +14,8 @@ import {
   gmailCreateDraft,
   gmailProfile,
   googleRevoke,
+  hunterAccount,
+  hunterVerifyKey,
   linkedinAccountInfo,
   loadCredentials,
   markConnection,
@@ -41,12 +43,16 @@ function toMessage(err: unknown) {
   return "Something went wrong. Please try again.";
 }
 
-export async function connectApollo(apiKey: string): Promise<ActionResult> {
+const KEY_VERIFIERS = { apollo: apolloVerifyKey, hunter: hunterVerifyKey } as const;
+
+/** API-key connectors (Apollo, Hunter): verify the key with a free call, then store it encrypted. */
+export async function connectApiKey(provider: ProviderId, apiKey: string): Promise<ActionResult> {
   const { user } = await requireUser();
+  if (provider !== "apollo" && provider !== "hunter") return { ok: false, error: "This connector doesn't use an API key." };
   try {
-    const account = await apolloVerifyKey(apiKey);
+    const account = await KEY_VERIFIERS[provider](apiKey);
     const credentials: ApiKeyCredentials = { kind: "api_key", api_key: apiKey.trim() };
-    await saveConnection(createAdminClient(), user.id, "apollo", credentials, account);
+    await saveConnection(createAdminClient(), user.id, provider, credentials, account);
     revalidatePath("/connectors");
     return { ok: true };
   } catch (err) {
@@ -85,6 +91,12 @@ export async function testConnection(provider: ProviderId): Promise<ActionResult
       const { accessToken } = await getAccessToken(admin, user.id, "linkedin");
       const info = await linkedinAccountInfo(accessToken);
       detail = `Connected as ${info.label}`;
+    } else if (provider === "hunter") {
+      const loaded = await loadCredentials<ApiKeyCredentials>(admin, user.id, "hunter");
+      if (!loaded) throw new ConnectorError("Hunter is not connected.", true);
+      const acc = await hunterAccount(loaded.credentials.api_key);
+      const left = Object.entries(acc.remaining).map(([k, v]) => `${v} ${k}`).join(", ");
+      detail = `Hunter key is valid${left ? `. Left this month: ${left}` : ""}`;
     } else {
       const loaded = await loadCredentials<ApiKeyCredentials>(admin, user.id, "apollo");
       if (!loaded) throw new ConnectorError("Apollo is not connected.", true);

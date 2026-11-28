@@ -30,6 +30,7 @@ export default async function ConnectorsPage({
     gmail: !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
     linkedin: !!(process.env.LINKEDIN_CLIENT_ID && process.env.LINKEDIN_CLIENT_SECRET),
     apollo: true,
+    hunter: true,
   };
 
   const sourceState = Object.fromEntries(

@@ -1,4 +1,4 @@
-export type ProviderId = "gmail" | "linkedin" | "apollo";
+export type ProviderId = "gmail" | "linkedin" | "apollo" | "hunter";
 export type ConnectionStatus = "connected" | "expired" | "error" | "revoked";
 
 /** What we keep (encrypted) for OAuth providers */

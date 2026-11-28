@@ -19,6 +19,7 @@ import {
   Newspaper,
   RefreshCw,
   Search,
+  Send,
   Sparkles,
   Wand2,
   XCircle,
@@ -28,6 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/card";
 import { getPipeline, getTailoredPdfUrl, startPipeline, type PipelineView } from "@/lib/actions/pipeline";
 import { cn } from "@/lib/utils";
+import { OutreachPanel } from "./outreach-panel";
 
 interface VariantView {
   resume: Resume;
@@ -341,6 +343,7 @@ const TABS = [
   { id: "brief", label: "Company brief", icon: Building2 },
   { id: "resume", label: "Tailored resume", icon: Wand2 },
   { id: "pdf", label: "PDF", icon: FileText },
+  { id: "outreach", label: "Outreach", icon: Send },
 ] as const;
 
 export function WorkspaceView({
@@ -458,7 +461,7 @@ export function WorkspaceView({
         <div>
           <div className="inline-flex rounded-2xl border border-line bg-white p-1 shadow-sm">
             {TABS.map((t) => {
-              const disabled = (t.id === "brief" && !brief) || (t.id !== "brief" && !variant) || (t.id === "pdf" && !variant?.hasPdf);
+              const disabled = (t.id === "brief" && !brief) || (t.id !== "brief" && !variant) || ((t.id === "pdf" || t.id === "outreach") && !variant?.hasPdf);
               return (
                 <button
                   key={t.id}
@@ -478,6 +481,7 @@ export function WorkspaceView({
               {tab === "brief" && brief && <BriefView brief={brief} />}
               {tab === "resume" && variant && <TailoredView variant={variant} master={master} />}
               {tab === "pdf" && variant?.hasPdf && <PdfView jobId={jobId} version={variant.updatedAt} />}
+              {tab === "outreach" && variant?.hasPdf && <OutreachPanel jobId={jobId} applyUrl={job.apply_url} />}
             </motion.div>
           </AnimatePresence>
         </div>

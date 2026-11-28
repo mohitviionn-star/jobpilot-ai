@@ -37,8 +37,17 @@ export const CONNECTORS: ConnectorDefinition[] = [
     tagline: "Find hiring decision makers and their verified emails",
     kind: "api_key",
     permissions: ["Search people at target companies", "Reveal emails (uses your Apollo credits)"],
-    usedIn: "Phase 5: finding the 3 decision makers for each job",
+    usedIn: "Phase 5: needs a paid Apollo plan for people search (optional)",
     docsUrl: "https://app.apollo.io/#/settings/integrations/api",
+  },
+  {
+    id: "hunter",
+    name: "Hunter.io",
+    tagline: "Find and VERIFY the emails of real people at a company",
+    kind: "api_key",
+    permissions: ["Look up publicly listed work emails for a company", "Verify a mailbox exists before any draft (uses your Hunter credits)"],
+    usedIn: "Phase 5: only emails Hunter marks “valid” get a draft",
+    docsUrl: "https://hunter.io/api-keys",
   },
 ];
 

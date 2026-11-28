@@ -36,7 +36,8 @@ export interface WriteEmailInput {
   candidateName: string;
   job: { title: string; company_name: string; description: string };
   brief: CompanyBrief | null;
-  person: { name: string; title: string | null };
+  /** generic = a shared inbox like careers@ (no named person: greet the team) */
+  person: { name: string; title: string | null; generic?: boolean };
 }
 
 export interface WrittenEmail {
@@ -68,7 +69,11 @@ function review(e: OutreachEmail, input: WriteEmailInput, allowedNumbers: Set<st
   const words = body.split(/\s+/).filter(Boolean).length;
   if (words < 70) problems.push(`Too short (${words} words); aim for 120-180.`);
   if (words > 230) problems.push(`Too long (${words} words); aim for 120-180.`);
-  if (!e.greeting.toLowerCase().includes(firstName(input.person.name).toLowerCase())) problems.push(`Greeting must use the recipient's first name "${firstName(input.person.name)}".`);
+  if (input.person.generic) {
+    if (!/team|hiring|recruit|talent|hello|hi there/i.test(e.greeting)) problems.push(`This goes to a shared inbox: greet the team, e.g. "Hi ${input.job.company_name} team,".`);
+  } else if (!e.greeting.toLowerCase().includes(firstName(input.person.name).toLowerCase())) {
+    problems.push(`Greeting must use the recipient's first name "${firstName(input.person.name)}".`);
+  }
   if (!body.toLowerCase().includes(input.job.company_name.toLowerCase().split(/\s+/)[0])) problems.push(`Mention the company "${input.job.company_name}".`);
   for (const re of SPAMMY) if (re.test(`${e.subject} ${body}`)) problems.push(`Remove spammy/placeholder phrasing matching ${re}.`);
   if ((body.match(/!/g) ?? []).length > 1) problems.push("Use at most one exclamation mark.");
@@ -85,8 +90,11 @@ export async function writeOutreachEmail(input: WriteEmailInput): Promise<Writte
   );
 
   const context = `<recipient>
-Name: ${person.name}
-Title: ${person.title ?? "unknown"}
+${
+  person.generic
+    ? `A shared hiring inbox (${person.title ?? "careers"}), not a named person. Greet the team, e.g. "Hi ${job.company_name} team,". Keep it relevant to whoever screens applications.`
+    : `Name: ${person.name}\nTitle: ${person.title ?? "unknown"}`
+}
 </recipient>
 
 <role>

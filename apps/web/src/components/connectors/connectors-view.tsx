@@ -12,6 +12,7 @@ import {
   Loader2,
   Lock,
   Mail,
+  MailCheck,
   PenLine,
   RefreshCw,
   ShieldCheck,
@@ -23,7 +24,7 @@ import type { ConnectorDefinition, ProviderId } from "@jobpilot/connectors";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { TiltCard } from "@/components/ui/tilt-card";
-import { connectApollo, disconnect, sendTestDraft, setJobSource, testConnection } from "@/lib/actions/connectors";
+import { connectApiKey, disconnect, sendTestDraft, setJobSource, testConnection } from "@/lib/actions/connectors";
 import { cn } from "@/lib/utils";
 
 export interface ConnectionView {
@@ -41,6 +42,12 @@ const BRAND: Record<ProviderId, { icon: typeof Mail; tile: string; glow: string 
   gmail: { icon: Mail, tile: "from-rose-500 to-orange-400", glow: "shadow-rose-500/30" },
   linkedin: { icon: PenLine, tile: "from-sky-500 to-blue-700", glow: "shadow-sky-600/30" },
   apollo: { icon: Target, tile: "from-amber-400 to-yellow-600", glow: "shadow-amber-500/30" },
+  hunter: { icon: MailCheck, tile: "from-orange-500 to-red-500", glow: "shadow-orange-500/30" },
+};
+
+const KEY_HELP: Partial<Record<ProviderId, { placeholder: string; where: string }>> = {
+  apollo: { placeholder: "Paste your Apollo API key", where: "Apollo → Settings → API" },
+  hunter: { placeholder: "Paste your Hunter API key", where: "Hunter → API → API keys" },
 };
 
 const STATUS_UI = {
@@ -122,7 +129,7 @@ function ConnectorCard({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [busy, setBusy] = useState<null | "test" | "draft" | "disconnect" | "apollo">(null);
+  const [busy, setBusy] = useState<null | "test" | "draft" | "disconnect" | "key">(null);
   const [showKeyForm, setShowKeyForm] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [apiKey, setApiKey] = useState("");
@@ -164,17 +171,18 @@ function ConnectorCard({
       notify(res.ok, res.ok ? `${def.name} disconnected` : res.error);
     });
 
-  const onApollo = (e: React.FormEvent) => {
+  const onKeySubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    run("apollo", async () => {
-      const res = await connectApollo(apiKey);
+    run("key", async () => {
+      const res = await connectApiKey(def.id, apiKey);
       if (res.ok) {
         setApiKey("");
         setShowKeyForm(false);
-        notify(true, "Apollo connected! Your key is stored encrypted.");
+        notify(true, `${def.name} connected! Your key is stored encrypted.`);
       } else notify(false, res.error);
     });
   };
+  const keyHelp = KEY_HELP[def.id];
 
   return (
     <TiltCard max={6} glare={false} className="h-full">
@@ -249,11 +257,11 @@ function ConnectorCard({
           )}
         </AnimatePresence>
 
-        {/* Apollo key form */}
+        {/* API key form (Apollo, Hunter) */}
         <AnimatePresence>
           {showKeyForm && (
             <motion.form
-              onSubmit={onApollo}
+              onSubmit={onKeySubmit}
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: "auto" }}
               exit={{ opacity: 0, height: 0 }}
@@ -264,7 +272,7 @@ function ConnectorCard({
                 <Input
                   type="password"
                   autoComplete="off"
-                  placeholder="Paste your Apollo API key"
+                  placeholder={keyHelp?.placeholder ?? "Paste your API key"}
                   className="pl-10"
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
@@ -274,12 +282,12 @@ function ConnectorCard({
               <p className="mt-1.5 text-xs text-muted">
                 Find it in{" "}
                 <a href={def.docsUrl} target="_blank" rel="noreferrer" className="font-semibold text-brand-600 hover:underline">
-                  Apollo → Settings → API
+                  {keyHelp?.where ?? def.name}
                 </a>
                 . We verify it, then store it encrypted.
               </p>
               <div className="mt-3 flex gap-2">
-                <Button type="submit" size="sm" loading={busy === "apollo"} className="flex-1">
+                <Button type="submit" size="sm" loading={busy === "key"} className="flex-1">
                   Verify & connect
                 </Button>
                 <Button type="button" size="sm" variant="ghost" onClick={() => setShowKeyForm(false)}>
@@ -442,7 +450,7 @@ export function ConnectorsView({
         </div>
       </div>
 
-      <motion.div variants={container} initial="hidden" animate="show" className="mt-8 grid gap-6 md:grid-cols-3" style={{ perspective: 1200 }}>
+      <motion.div variants={container} initial="hidden" animate="show" className="mt-8 grid gap-6 md:grid-cols-2 xl:grid-cols-4" style={{ perspective: 1200 }}>
         {connectors.map((def) => (
           <motion.div key={def.id} variants={item}>
             <ConnectorCard
