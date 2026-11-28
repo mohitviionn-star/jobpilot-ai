@@ -143,17 +143,23 @@ Estimates assume one full-stack developer working with AI assistance.
 **Goal:** fully hands-off. The user wakes up to N drafts.
 
 ### Tasks
-- [ ] Autopilot settings: daily N, run time (user's timezone), minimum match score, emails per job, Apollo credit cap and AI budget cap per day
-- [ ] Scheduler in the worker: runs P3 → P4 → P5 for the top N new jobs each day, with no duplicates and skipping companies already contacted
-- [ ] **Contact cooldown guard** (noted 2026-11-29; must exist before daily automation, so nobody gets the same email twice):
+#### Milestone 6a: Autopilot core (built 2026-11-30)
+- [x] Autopilot settings (per user): on/off, jobs per day (1–10), run hour in the user's timezone, minimum match score, search on/off, outreach on/off, person + company cooldown days (`autopilot_settings`)
+- [x] Scheduler: an in-process tick every 5 min (`instrumentation.ts` → `lib/autopilot/scheduler.ts`); on in production, off in local dev unless `AUTOPILOT_SCHEDULER=on`. The unique `(user_id, run_date)` row in `autopilot_runs` is the lock, so a day never runs twice; stale runs are marked interrupted. (A Redis/BullMQ worker isn't needed at our size.)
+- [x] Daily flow: search (shared `lib/jobs/run-search.ts`) → pick top N new matches ≥ min score, one per company, skipping companies in cooldown → agent crew → outreach, one job at a time; one failing job never stops the others
+- [x] Autopilot page: settings, "Run now", recent runs with live per-job progress
+- [x] **Contact cooldown guard** via `contact_log` (all drafts, survives "Search again"). Original notes:
   - **Today's gap:** re-running the *same* job never duplicates, but a *different* job at the same company can draft to the same person or `careers@` again. `contacted_companies` is recorded but not yet checked. "Search again" can also re-draft people who already have a Gmail draft.
   - **Per person:** never draft to an email address drafted to in the last **30 days** (across all jobs). Show the contact as "Already contacted on {date}, follow-up due {date}" instead.
   - **Per company:** at most **one outreach per company every 14 days**. A second role at the same company goes into the follow-up ("I also saw you're hiring for X"), not a new cold email.
   - "Search again" must skip anyone who already has a draft.
   - Both day counts are **the user's own settings** (preference-driven, not hard-coded); the values above are only defaults.
   - Count anyone JobPilot drafted to as **contacted** for the cooldown, even if the user never pressed Send (the safe side).
-- [ ] Run dashboard: live progress per job and step, failures with a reason and a retry button
+- [x] Run dashboard: the Agent runs page (Phase 5) + the Autopilot page's per-job progress
+
+#### Milestone 6b: after the first daily runs
 - [ ] Morning digest: in-app plus an email summary listing the drafts ready to send
+- [ ] Per-user daily AI budget cap (cost guard), shown on the Autopilot page
 - [ ] **Follow-ups instead of repeats**: after X days (user setting, default 7) with no reply, draft a short, polite follow-up **in the same Gmail thread** (we already store `gmail_thread_id`). At most 2 follow-ups, then stop. Until reply detection exists, the user can mark a contact "Replied" / "Not interested", and that contact is never contacted again.
 - [ ] **Application tracker** (Kanban): Drafted → Sent → Replied → Interview → Offer / Rejected, with sent and replied status detected from Gmail (needs an extra read scope, as an opt-in)
 - [ ] Notifications (in-app; WhatsApp/Telegram optional later)

@@ -1,0 +1,68 @@
+"use server";
+
+/** Autopilot settings + "Run now" + run history. */
+import { revalidatePath } from "next/cache";
+import { AUTOPILOT_DEFAULTS, AutopilotSettingsSchema, type AutopilotJob, type AutopilotSettings } from "@jobpilot/shared";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { claimRun, runAutopilot } from "@/lib/autopilot/run";
+import { localNow } from "@/lib/autopilot/time";
+import type { ActionResult } from "@/lib/types";
+
+async function requireUser() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error("Not signed in");
+  return { supabase, user };
+}
+
+export interface AutopilotRunView {
+  id: string;
+  run_date: string;
+  trigger: "schedule" | "manual";
+  status: "running" | "done" | "failed";
+  phase: string | null;
+  jobs: AutopilotJob[];
+  summary: { new_matches?: number; picked?: number; drafts?: number; manual?: number; failed?: number; notes?: string[] };
+  error: string | null;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export async function getAutopilot(): Promise<{ settings: AutopilotSettings; runs: AutopilotRunView[]; timezone: string; today: string }> {
+  const { supabase, user } = await requireUser();
+  const [{ data: s }, { data: runs }, { data: profile }] = await Promise.all([
+    supabase.from("autopilot_settings").select("*").eq("user_id", user.id).maybeSingle(),
+    supabase.from("autopilot_runs").select("*").eq("user_id", user.id).order("run_date", { ascending: false }).limit(14),
+    supabase.from("profiles").select("timezone").eq("id", user.id).single(),
+  ]);
+  const { date, timeZone } = localNow(profile?.timezone);
+  const settings = { ...AUTOPILOT_DEFAULTS, ...Object.fromEntries(Object.entries(s ?? {}).filter(([k]) => k in AUTOPILOT_DEFAULTS)) } as AutopilotSettings;
+  return { settings, runs: (runs ?? []) as AutopilotRunView[], timezone: timeZone, today: date };
+}
+
+export async function saveAutopilotSettings(input: AutopilotSettings): Promise<ActionResult> {
+  const { supabase, user } = await requireUser();
+  const parsed = AutopilotSettingsSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Some settings are out of range." };
+  const { error } = await supabase.from("autopilot_settings").upsert({ user_id: user.id, ...parsed.data }, { onConflict: "user_id" });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/autopilot");
+  return { ok: true };
+}
+
+/** Run today's Autopilot right now (in the background). */
+export async function runAutopilotNow(): Promise<ActionResult> {
+  const { supabase, user } = await requireUser();
+  const { count: resumes } = await supabase.from("resumes").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("is_master", true);
+  if (!resumes) return { ok: false, error: "Upload your resume first (Profile → Resume)." };
+  const admin = createAdminClient();
+  const { data: profile } = await supabase.from("profiles").select("timezone").eq("id", user.id).single();
+  const runId = await claimRun(admin, user.id, localNow(profile?.timezone).date, "manual");
+  if (!runId) return { ok: false, error: "Autopilot is already running. Watch its progress below." };
+  void runAutopilot(admin, user.id, runId).catch((e) => console.error("[runAutopilotNow]", e));
+  revalidatePath("/autopilot");
+  return { ok: true };
+}

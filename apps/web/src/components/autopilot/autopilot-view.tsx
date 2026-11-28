@@ -1,0 +1,290 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { AnimatePresence, motion } from "motion/react";
+import { AlertTriangle, Bot, Check, Clock, Loader2, Mail, MailX, Plane, Play, Save, Search, Sparkles, XCircle } from "lucide-react";
+import type { AutopilotJob, AutopilotSettings } from "@jobpilot/shared";
+import { Button } from "@/components/ui/button";
+import { getAutopilot, runAutopilotNow, saveAutopilotSettings, type AutopilotRunView } from "@/lib/actions/autopilot";
+import { cn } from "@/lib/utils";
+
+type Data = Awaited<ReturnType<typeof getAutopilot>>;
+
+const hourLabel = (h: number) => `${h % 12 === 0 ? 12 : h % 12}:00 ${h < 12 ? "AM" : "PM"}`;
+
+function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className={cn("relative h-7 w-12 shrink-0 cursor-pointer rounded-full transition-colors", checked ? "bg-brand-600" : "bg-slate-200")}
+    >
+      <motion.span layout transition={{ type: "spring", stiffness: 600, damping: 32 }} className={cn("absolute top-1 size-5 rounded-full bg-white shadow", checked ? "right-1" : "left-1")} />
+    </button>
+  );
+}
+
+function Row({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line py-4 last:border-0">
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold">{title}</p>
+        <p className="text-xs text-muted">{hint}</p>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function NumberField({ value, min, max, suffix, onChange }: { value: number; min: number; max: number; suffix: string; onChange: (v: number) => void }) {
+  return (
+    <label className="flex items-center gap-2 text-sm">
+      <input
+        type="number"
+        min={min}
+        max={max}
+        value={value}
+        onChange={(e) => onChange(Math.max(min, Math.min(max, Number(e.target.value) || min)))}
+        className="h-9 w-20 rounded-xl border border-line bg-white px-3 text-right font-semibold tabular-nums focus:border-brand-400 focus:outline-none"
+      />
+      <span className="text-muted">{suffix}</span>
+    </label>
+  );
+}
+
+const JOB_STATUS: Record<AutopilotJob["status"], { label: string; cls: string; icon: typeof Check; spin?: boolean }> = {
+  queued: { label: "Waiting", cls: "bg-slate-100 text-slate-500", icon: Clock },
+  crew: { label: "Research + resume…", cls: "bg-brand-50 text-brand-700", icon: Loader2, spin: true },
+  outreach: { label: "Finding people + drafting…", cls: "bg-violet-50 text-violet-700", icon: Loader2, spin: true },
+  done: { label: "Done", cls: "bg-emerald-50 text-emerald-700", icon: Check },
+  failed: { label: "Failed", cls: "bg-rose-50 text-rose-700", icon: XCircle },
+};
+
+const PHASES = [
+  { id: "search", label: "Searching for new jobs", icon: Search },
+  { id: "pick", label: "Picking today's best matches", icon: Sparkles },
+  { id: "jobs", label: "Agents working on each job", icon: Bot },
+];
+
+function RunCard({ run, today }: { run: AutopilotRunView; today: string }) {
+  const running = run.status === "running";
+  const phaseIdx = PHASES.findIndex((p) => p.id === run.phase);
+  return (
+    <motion.div layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="rounded-3xl border border-line bg-white p-5 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-bold">
+          {run.run_date === today ? "Today" : new Date(`${run.run_date}T12:00:00`).toDateString()}
+          <span className="ml-2 text-xs font-medium text-muted">{run.trigger === "manual" ? "started by you" : "scheduled"}</span>
+        </p>
+        <span
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold",
+            running ? "bg-brand-50 text-brand-700" : run.status === "done" ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700",
+          )}
+        >
+          {running ? <Loader2 className="size-3.5 animate-spin" /> : run.status === "done" ? <Check className="size-3.5" /> : <AlertTriangle className="size-3.5" />}
+          {running ? "Running" : run.status === "done" ? "Finished" : "Failed"}
+        </span>
+      </div>
+
+      {running && (
+        <div className="mt-4 grid gap-2 sm:grid-cols-3">
+          {PHASES.map((p, i) => (
+            <div key={p.id} className={cn("flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold", i < phaseIdx ? "border-emerald-200 bg-emerald-50 text-emerald-700" : i === phaseIdx ? "border-brand-300 bg-brand-50 text-brand-700" : "border-line text-muted")}>
+              {i < phaseIdx ? <Check className="size-4" /> : i === phaseIdx ? <Loader2 className="size-4 animate-spin" /> : <p.icon className="size-4" />}
+              {p.label}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {run.status !== "running" && (
+        <p className="mt-3 text-sm">
+          {run.summary.new_matches != null && (
+            <>
+              <b>{run.summary.new_matches}</b> new matches ·{" "}
+            </>
+          )}
+          <b>{run.summary.picked ?? 0}</b> jobs worked on · <b>{run.summary.drafts ?? 0}</b> Gmail drafts
+          {run.summary.manual ? (
+            <>
+              {" "}
+              · <b>{run.summary.manual}</b> to{" "}
+              <Link href="/apply" className="font-semibold text-brand-600 hover:underline">
+                apply manually
+              </Link>
+            </>
+          ) : null}
+        </p>
+      )}
+      {run.error && <p className="mt-2 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{run.error}</p>}
+
+      {run.jobs.length > 0 && (
+        <ul className="mt-4 space-y-2">
+          {run.jobs.map((j) => {
+            const st = JOB_STATUS[j.status];
+            return (
+              <li key={j.job_id}>
+                <Link href={`/jobs/${j.job_id}`} className="flex flex-wrap items-center gap-3 rounded-2xl border border-line px-4 py-3 transition-colors hover:border-brand-300 hover:bg-brand-50/30">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold">{j.title}</p>
+                    <p className="text-xs text-muted">
+                      {j.company} · Match {j.score}
+                      {j.note ? ` · ${j.note}` : ""}
+                    </p>
+                  </div>
+                  {j.status === "done" && j.drafts != null && (
+                    <span className={cn("inline-flex items-center gap-1 text-xs font-semibold", j.drafts ? "text-emerald-700" : "text-amber-700")}>
+                      {j.drafts ? <Mail className="size-3.5" /> : <MailX className="size-3.5" />} {j.drafts} draft{j.drafts === 1 ? "" : "s"}
+                    </span>
+                  )}
+                  <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold", st.cls)}>
+                    <st.icon className={cn("size-3.5", st.spin && "animate-spin")} /> {st.label}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {run.summary.notes?.length ? (
+        <ul className="mt-3 space-y-1">
+          {run.summary.notes.map((n, i) => (
+            <li key={i} className="text-xs text-muted">
+              • {n}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </motion.div>
+  );
+}
+
+export function AutopilotView({ initial }: { initial: Data }) {
+  const [data, setData] = useState(initial);
+  const [form, setForm] = useState<AutopilotSettings>(initial.settings);
+  const [saving, setSaving] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const dirty = JSON.stringify(form) !== JSON.stringify(data.settings);
+  const running = data.runs.some((r) => r.status === "running");
+  const set = <K extends keyof AutopilotSettings>(k: K, v: AutopilotSettings[K]) => setForm((f) => ({ ...f, [k]: v }));
+
+  const refresh = useCallback(async () => setData(await getAutopilot()), []);
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(refresh, 3000);
+    return () => clearInterval(t);
+  }, [running, refresh]);
+
+  async function save() {
+    setSaving(true);
+    const res = await saveAutopilotSettings(form);
+    setSaving(false);
+    setMsg(res.ok ? { ok: true, text: form.enabled ? `Saved. Autopilot runs daily after ${hourLabel(form.run_hour)} (${data.timezone}).` : "Saved. Autopilot is off." } : { ok: false, text: res.error });
+    if (res.ok) await refresh();
+  }
+
+  async function runNow() {
+    if (dirty) await save();
+    setStarting(true);
+    const res = await runAutopilotNow();
+    setStarting(false);
+    if (!res.ok) return setMsg({ ok: false, text: res.error });
+    setMsg({ ok: true, text: "Autopilot started. This takes a few minutes per job; you can leave this page." });
+    await refresh();
+  }
+
+  return (
+    <div className="space-y-8">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="flex items-center gap-2 text-3xl font-extrabold tracking-tight">
+            <Plane className="size-7 text-brand-600" /> Autopilot
+          </h1>
+          <p className="mt-1 max-w-2xl text-muted">
+            Every day JobPilot finds new jobs, picks your best matches, tailors your resume and drafts emails to confirmed contacts. You wake up to drafts in Gmail; nothing is ever sent.
+          </p>
+        </div>
+        <Button onClick={runNow} loading={starting} disabled={running} className="bg-gradient-to-r from-brand-600 to-violet-600">
+          <Play className="size-4" /> {running ? "Running…" : "Run now"}
+        </Button>
+      </div>
+
+      <AnimatePresence>
+        {msg && (
+          <motion.p initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className={cn("rounded-xl px-4 py-3 text-sm", msg.ok ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-700")}>
+            {msg.text}
+          </motion.p>
+        )}
+      </AnimatePresence>
+
+      <div className="grid gap-6 lg:grid-cols-5">
+        {/* settings */}
+        <div className="rounded-3xl border border-line bg-white p-6 shadow-sm lg:col-span-2">
+          <div className={cn("flex items-center justify-between gap-3 rounded-2xl p-4", form.enabled ? "bg-gradient-to-r from-brand-50 to-violet-50" : "bg-canvas")}>
+            <div>
+              <p className="font-bold">{form.enabled ? "Autopilot is ON" : "Autopilot is OFF"}</p>
+              <p className="text-xs text-muted">{form.enabled ? `Runs every day after ${hourLabel(form.run_hour)}` : "Turn on to run every day"}</p>
+            </div>
+            <Toggle checked={form.enabled} onChange={(v) => set("enabled", v)} />
+          </div>
+
+          <div className="mt-2">
+            <Row title="Jobs per day" hint="How many of your best new matches get the full treatment">
+              <NumberField value={form.daily_count} min={1} max={10} suffix="jobs" onChange={(v) => set("daily_count", v)} />
+            </Row>
+            <Row title="Run time" hint={`Your timezone: ${data.timezone} (change it in Profile)`}>
+              <select
+                value={form.run_hour}
+                onChange={(e) => set("run_hour", Number(e.target.value))}
+                className="h-9 rounded-xl border border-line bg-white px-3 text-sm font-semibold focus:border-brand-400 focus:outline-none"
+              >
+                {Array.from({ length: 24 }, (_, h) => (
+                  <option key={h} value={h}>
+                    {hourLabel(h)}
+                  </option>
+                ))}
+              </select>
+            </Row>
+            <Row title="Minimum match score" hint="Only jobs scoring at least this much are picked">
+              <NumberField value={form.min_score} min={0} max={100} suffix="/ 100" onChange={(v) => set("min_score", v)} />
+            </Row>
+            <Row title="Search for new jobs first" hint="Off = only work through matches you already have">
+              <Toggle checked={form.run_search} onChange={(v) => set("run_search", v)} />
+            </Row>
+            <Row title="Outreach (Gmail drafts)" hint="Off = research + tailored resume only">
+              <Toggle checked={form.run_outreach} onChange={(v) => set("run_outreach", v)} />
+            </Row>
+            <Row title="Person cooldown" hint="Never email the same address again within">
+              <NumberField value={form.person_cooldown_days} min={0} max={365} suffix="days" onChange={(v) => set("person_cooldown_days", v)} />
+            </Row>
+            <Row title="Company cooldown" hint="Skip companies you contacted within">
+              <NumberField value={form.company_cooldown_days} min={0} max={365} suffix="days" onChange={(v) => set("company_cooldown_days", v)} />
+            </Row>
+          </div>
+          <Button onClick={save} loading={saving} disabled={!dirty} className="mt-4 w-full">
+            <Save className="size-4" /> {dirty ? "Save settings" : "Saved"}
+          </Button>
+        </div>
+
+        {/* runs */}
+        <div className="space-y-4 lg:col-span-3">
+          <h2 className="text-lg font-bold">Recent runs</h2>
+          {data.runs.length ? (
+            data.runs.map((r) => <RunCard key={r.id} run={r} today={data.today} />)
+          ) : (
+            <div className="rounded-3xl border border-dashed border-line bg-white p-10 text-center">
+              <Plane className="mx-auto size-10 text-slate-300" />
+              <p className="mt-3 font-semibold">No runs yet</p>
+              <p className="mt-1 text-sm text-muted">Press “Run now” to try it once, or turn Autopilot on for daily runs.</p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
