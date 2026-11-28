@@ -8,12 +8,14 @@ import { Button } from "@/components/ui/button";
 import { setMatchStatus } from "@/lib/actions/jobs";
 import { getTailoredPdfUrl } from "@/lib/actions/pipeline";
 import { cn } from "@/lib/utils";
+import { LocalDate } from "@/components/ui/local-time";
 
 export interface ManualJob {
   jobId: string;
   score: number;
   verdict: string | null;
   applied: boolean;
+  appliedAt: string | null;
   title: string;
   company_name: string;
   company_logo: string | null;
@@ -60,9 +62,15 @@ function JobRow({ job, i, onToggle }: { job: ManualJob; i: number; onToggle: (ap
             {job.location ? ` · ${job.location.slice(0, 50)}` : ""} · {job.work_mode} · via {job.publisher}
           </p>
           {job.verdict && <p className="mt-1.5 text-sm text-ink/80">{job.verdict}</p>}
-          <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800">
-            <MailX className="size-3.5" /> No confirmed email, so apply directly
-          </p>
+          {job.applied ? (
+            <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700">
+              <CheckCircle2 className="size-3.5" /> Applied {job.appliedAt ? <LocalDate iso={job.appliedAt} /> : ""}
+            </p>
+          ) : (
+            <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800">
+              <MailX className="size-3.5" /> No confirmed email, so apply directly
+            </p>
+          )}
           {job.linkedin.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-2 text-xs">
               <span className="text-muted">Also reach out on LinkedIn:</span>
@@ -122,7 +130,7 @@ export function ApplyManuallyView({ jobs: initial }: { jobs: ManualJob[] }) {
   const done = jobs.filter((j) => j.applied);
 
   async function toggle(jobId: string, applied: boolean) {
-    setJobs((js) => js.map((j) => (j.jobId === jobId ? { ...j, applied } : j)));
+    setJobs((js) => js.map((j) => (j.jobId === jobId ? { ...j, applied, appliedAt: applied ? new Date().toISOString() : null } : j)));
     const res = await setMatchStatus(jobId, applied ? "applied" : "new");
     if (!res.ok) {
       setJobs((js) => js.map((j) => (j.jobId === jobId ? { ...j, applied: !applied } : j)));

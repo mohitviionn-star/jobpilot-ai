@@ -28,7 +28,7 @@ import {
 import type { JobMatchStatus } from "@jobpilot/shared";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/card";
-import { LocalTime, useIsClient } from "@/components/ui/local-time";
+import { LocalDate, LocalTime, useIsClient } from "@/components/ui/local-time";
 import { applyJobFilters, DEFAULT_FILTERS, JobFilterBar, type JobFilterState } from "./job-filters";
 import { setMatchStatus } from "@/lib/actions/jobs";
 import type { QuotaSnapshot } from "@/lib/jobs/quota";
@@ -42,6 +42,9 @@ export interface MatchView {
   gaps: string[];
   status: JobMatchStatus;
   matched_at: string;
+  applied_at: string | null;
+  /** the agent crew has run for this job (set by the page) */
+  agents?: boolean;
   job: {
     id: string;
     source: string;
@@ -71,9 +74,10 @@ type SearchEvent =
   | { type: "error"; message: string };
 
 const TABS: { id: string; label: string; statuses: JobMatchStatus[] }[] = [
-  { id: "matches", label: "Matches", statuses: ["new"] },
+  // "in_pipeline" = agents worked on it, but you haven't applied yet: it stays a match
+  { id: "matches", label: "Matches", statuses: ["new", "in_pipeline"] },
   { id: "saved", label: "Saved", statuses: ["saved"] },
-  { id: "applied", label: "Applied", statuses: ["applied", "in_pipeline"] },
+  { id: "applied", label: "Applied", statuses: ["applied"] },
   { id: "hidden", label: "Hidden", statuses: ["hidden"] },
 ];
 
@@ -220,7 +224,16 @@ function JobCard({
       </div>
 
       <div className="mt-4 flex items-center gap-2 border-t border-line pt-3" onClick={(e) => e.stopPropagation()}>
-        {match.status === "saved" ? (
+        {match.status === "applied" ? (
+          <>
+            <span className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">
+              <CheckCircle2 className="size-4" /> Applied {match.applied_at ? <LocalDate iso={match.applied_at} /> : ""}
+            </span>
+            <Button size="sm" variant="ghost" onClick={() => onStatus("new")} title="Move back to matches">
+              <RotateCcw className="size-4" /> Undo
+            </Button>
+          </>
+        ) : match.status === "saved" ? (
           <Button size="sm" variant="secondary" onClick={() => onStatus("new")}>
             <BookmarkCheck className="size-4" /> Saved
           </Button>
@@ -229,7 +242,7 @@ function JobCard({
             <Bookmark className="size-4" /> Save
           </Button>
         )}
-        {match.status === "hidden" ? (
+        {match.status === "applied" ? null : match.status === "hidden" ? (
           <Button size="sm" variant="ghost" onClick={() => onStatus("new")}>
             <RotateCcw className="size-4" /> Restore
           </Button>
@@ -248,7 +261,7 @@ function JobCard({
         </a>
       </div>
       <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400">
-        {match.status === "in_pipeline" ? (
+        {match.agents || match.status === "in_pipeline" ? (
           <Link href={`/jobs/${match.job_id}`} onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 font-semibold text-brand-700 hover:bg-brand-100">
             <Bot className="size-3" /> Agents ran · open workspace
           </Link>
@@ -344,7 +357,7 @@ function JobDrawer({ match, onClose, onStatus }: { match: MatchView; onClose: ()
             href={`/jobs/${match.job_id}`}
             className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-brand-600 to-violet-600 px-4 text-sm font-semibold text-white shadow-lg shadow-brand-600/25 hover:opacity-95"
           >
-            <Bot className="size-4" /> {match.status === "in_pipeline" ? "Open workspace" : "Run AI agents"}
+            <Bot className="size-4" /> {match.agents || match.status === "in_pipeline" ? "Open workspace" : "Run AI agents"}
           </Link>
         </div>
       </motion.aside>
@@ -660,8 +673,10 @@ export function JobsView({
 
   async function changeStatus(jobId: string, status: JobMatchStatus) {
     const before = matches;
-    setMatches((ms) => ms.map((m) => (m.job_id === jobId ? { ...m, status } : m)));
-    setOpen((o) => (o && o.job_id === jobId ? { ...o, status } : o));
+    // mirror the database trigger, so the "Applied on" date shows immediately
+    const applied_at = status === "applied" ? new Date().toISOString() : null;
+    setMatches((ms) => ms.map((m) => (m.job_id === jobId ? { ...m, status, applied_at } : m)));
+    setOpen((o) => (o && o.job_id === jobId ? { ...o, status, applied_at } : o));
     const res = await setMatchStatus(jobId, status);
     if (!res.ok) setMatches(before);
   }

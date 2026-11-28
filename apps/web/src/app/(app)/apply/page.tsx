@@ -22,7 +22,7 @@ export default async function ApplyManuallyPage() {
     ? await Promise.all([
         supabase
           .from("job_matches")
-          .select("job_id, score, verdict, status, job:jobs(title, company_name, company_logo, location, work_mode, apply_url, publisher)")
+          .select("job_id, score, verdict, status, applied_at, job:jobs(title, company_name, company_logo, location, work_mode, apply_url, publisher)")
           .eq("user_id", user!.id)
           .in("job_id", ids)
           .neq("status", "hidden"),
@@ -39,6 +39,7 @@ export default async function ApplyManuallyPage() {
         score: m.score,
         verdict: m.verdict,
         applied: m.status === "applied",
+        appliedAt: m.applied_at,
         ...j,
         checkedAt: noEmail.find((r) => r.job_id === m.job_id)!.updated_at,
         linkedin: (people ?? []).filter((p) => p.job_id === m.job_id).map((p) => ({ name: p.name, title: p.title, url: p.linkedin_url! })),

@@ -61,6 +61,7 @@ Estimates assume one full-stack developer working with AI assistance.
 **Goal:** a chat interface that acts on connected platforms.
 
 ### Tasks
+- [ ] `packages/mcp-servers`: gmail (`create_draft`, reusing the Phase 5 code), linkedin, jobs, each authenticated per user
 - [ ] `apps/worker` agent runtime: Claude tool-use loop where the tools come from the MCP servers the user has connected
 - [ ] Copilot chat UI with streaming responses, tool-call cards ("Reading your posts…") and approve/reject buttons for actions
 - [ ] **Voice profile**: import past LinkedIn posts (LinkedIn data-export upload or paste, see CONNECTORS.md), then Claude extracts tone, structure, hook style, emoji and hashtag habits, and post length. Stored in `voice_profiles`.
@@ -130,8 +131,8 @@ Estimates assume one full-stack developer working with AI assistance.
 - [x] **Apply manually** page: good matches with no confirmed email, with the apply link, the tailored resume, LinkedIn contacts and an "I applied" tracker
 - [x] **Agent runs** page: every job the crew/outreach worked on, with counts, per-step status and filters
 - [x] First real end-to-end run checked by the user; learning notes: [learning/PHASE-5.md](learning/PHASE-5.md)
-- [ ] ⏸️ `gmail` MCP tool `create_draft`: with Phase 2 (Copilot/MCP)
-- [ ] ⏸️ Running N jobs at once: Phase 6 (queue + daily autopilot)
+- [x] Running N jobs in a batch: done by **Autopilot** (Phase 6a): top N per day, one after another by design (gentle on the shared server and free API quotas)
+- ↪️ Moved to Phase 2: a `gmail` MCP tool `create_draft`. Not a missing feature: drafts already work through our direct Gmail code; MCP only exposes the same action to the future chat Copilot.
 
 ### Exit criteria
 ✅ Pick a job → 3 decision makers → confirmed emails → 3 drafts with the PDF attached appear in Gmail, without opening LinkedIn, Hunter or Gmail during the run. (**Phase 5 done 2026-11-29**, one job at a time; first real run: Mercor → 3 Hunter-verified contacts, 3 drafts, 1 Hunter credit. Notes: [learning/PHASE-5.md](learning/PHASE-5.md))

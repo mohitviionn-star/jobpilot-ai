@@ -7,7 +7,7 @@ import { JobsView, type MatchView } from "@/components/jobs/jobs-view";
 
 export const metadata: Metadata = { title: "Jobs" };
 
-const MATCH_SELECT = `job_id, score, verdict, reasons, gaps, status, matched_at,
+const MATCH_SELECT = `job_id, score, verdict, reasons, gaps, status, matched_at, applied_at,
   job:jobs ( id, source, title, company_name, company_logo, location, country, work_mode, employment_type,
              salary_min, salary_max, salary_currency, description, apply_url, publisher, posted_at )`;
 
@@ -17,7 +17,7 @@ export default async function JobsPage() {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const [{ data: matches }, { data: lastSearch }, { data: profile }, { data: prefs }, { data: sourceRows }, quota, { count: searchIndex }] = await Promise.all([
+  const [{ data: matches }, { data: lastSearch }, { data: profile }, { data: prefs }, { data: sourceRows }, quota, { count: searchIndex }, { data: pipelines }] = await Promise.all([
     supabase.from("job_matches").select(MATCH_SELECT).eq("user_id", user!.id).order("score", { ascending: false }).limit(300).returns<MatchView[]>(),
     supabase.from("job_searches").select("created_at").eq("user_id", user!.id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("profiles").select("target_roles, location").eq("id", user!.id).single(),
@@ -25,7 +25,9 @@ export default async function JobsPage() {
     supabase.from("job_source_settings").select("source, enabled").eq("user_id", user!.id),
     getQuotaSnapshot(supabase, user!.id),
     supabase.from("job_searches").select("id", { count: "exact", head: true }).eq("user_id", user!.id),
+    supabase.from("job_pipelines").select("job_id").eq("user_id", user!.id),
   ]);
+  const withAgents = new Set((pipelines ?? []).map((p) => p.job_id));
 
   // Same plan the search will use, so we can show its cost up front
   const enabled = (s: string) => sourceRows?.find((r) => r.source === s)?.enabled ?? true;
@@ -43,7 +45,7 @@ export default async function JobsPage() {
 
   return (
     <JobsView
-      initialMatches={(matches ?? []).filter((m) => m.job)}
+      initialMatches={(matches ?? []).filter((m) => m.job).map((m) => ({ ...m, agents: withAgents.has(m.job_id) }))}
       lastSearchAt={lastSearch?.created_at ?? null}
       roles={roles}
       workModes={prefs?.work_modes ?? []}
