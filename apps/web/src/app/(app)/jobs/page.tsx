@@ -8,7 +8,7 @@ import { JobsView, type MatchView } from "@/components/jobs/jobs-view";
 export const metadata: Metadata = { title: "Jobs" };
 
 const MATCH_SELECT = `job_id, score, verdict, reasons, gaps, status, matched_at,
-  job:jobs ( id, source, title, company_name, company_logo, location, work_mode, employment_type,
+  job:jobs ( id, source, title, company_name, company_logo, location, country, work_mode, employment_type,
              salary_min, salary_max, salary_currency, description, apply_url, publisher, posted_at )`;
 
 export default async function JobsPage() {

@@ -14,7 +14,6 @@ import {
   Clock,
   ExternalLink,
   EyeOff,
-  Filter,
   Info,
   Loader2,
   MapPin,
@@ -28,6 +27,7 @@ import type { JobMatchStatus } from "@jobpilot/shared";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/card";
 import { LocalTime, useIsClient } from "@/components/ui/local-time";
+import { applyJobFilters, DEFAULT_FILTERS, JobFilterBar, type JobFilterState } from "./job-filters";
 import { setMatchStatus } from "@/lib/actions/jobs";
 import type { QuotaSnapshot } from "@/lib/jobs/quota";
 import { cn } from "@/lib/utils";
@@ -47,6 +47,7 @@ export interface MatchView {
     company_name: string;
     company_logo: string | null;
     location: string | null;
+    country: string | null;
     work_mode: "remote" | "hybrid" | "onsite" | "unknown";
     employment_type: string | null;
     salary_min: number | null;
@@ -590,7 +591,7 @@ export function JobsView({
   const router = useRouter();
   const [matches, setMatches] = useState(initialMatches);
   const [tab, setTab] = useState("matches");
-  const [minScore, setMinScore] = useState(0);
+  const [filters, setFilters] = useState<JobFilterState>(DEFAULT_FILTERS);
   const [running, setRunning] = useState(false);
   const [events, setEvents] = useState<SearchEvent[]>([]);
   const [open, setOpen] = useState<MatchView | null>(null);
@@ -606,10 +607,12 @@ export function JobsView({
     () => Object.fromEntries(TABS.map((t) => [t.id, matches.filter((m) => t.statuses.includes(m.status)).length])),
     [matches],
   );
-  const visible = useMemo(() => {
+  // matches in the current tab, then the filter bar narrows them down
+  const tabBase = useMemo(() => {
     const t = TABS.find((x) => x.id === tab)!;
-    return matches.filter((m) => t.statuses.includes(m.status) && m.score >= minScore);
-  }, [matches, tab, minScore]);
+    return matches.filter((m) => t.statuses.includes(m.status));
+  }, [matches, tab]);
+  const visible = useMemo(() => applyJobFilters(tabBase, filters), [tabBase, filters]);
 
   async function runSearch() {
     setRunning(true);
@@ -712,19 +715,9 @@ export function JobsView({
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-1.5 text-sm">
-          <Filter className="size-4 text-muted" />
-          {[0, 60, 80].map((s) => (
-            <button
-              key={s}
-              onClick={() => setMinScore(s)}
-              className={cn("cursor-pointer rounded-full border px-3 py-1 font-medium transition-colors", minScore === s ? "border-brand-500 bg-brand-600 text-white" : "border-line bg-white text-muted hover:border-brand-300")}
-            >
-              {s === 0 ? "All" : `${s}+`}
-            </button>
-          ))}
-        </div>
       </div>
+
+      {tabBase.length > 0 && <JobFilterBar base={tabBase} filters={filters} onChange={setFilters} shown={visible.length} />}
 
       {visible.length ? (
         <motion.div layout className="mt-6 grid gap-5 md:grid-cols-2 xl:grid-cols-3" style={{ perspective: 1200 }}>
