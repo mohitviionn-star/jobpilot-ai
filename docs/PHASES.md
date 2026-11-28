@@ -17,20 +17,20 @@ Estimates assume one full-stack developer working with AI assistance.
 **Goal:** a user can sign up, build a profile, upload a resume and set preferences, and the app is live on Hostinger.
 
 ### Tasks
-- [ ] Monorepo: pnpm workspaces + Turborepo, TypeScript, ESLint and Prettier
-- [ ] `apps/web`: Next.js 15, Tailwind, shadcn/ui, base layout (sidebar: Dashboard, Jobs, Copilot, Connectors, Profile, Settings)
-- [ ] Supabase project: Auth (email magic link + Google sign-in), `profiles` table, RLS
-- [ ] Onboarding wizard:
+- [x] Monorepo: pnpm workspaces + Turborepo, TypeScript, ESLint and Prettier
+- [x] `apps/web`: Next.js 15, Tailwind, shadcn/ui, base layout (sidebar: Dashboard, Jobs, Copilot, Connectors, Profile, Settings)
+- [x] Supabase project: Auth (email magic link + Google sign-in), `profiles` table, RLS
+- [x] Onboarding wizard:
   - Personal info, target roles, seniority, years of experience
   - **Priorities:** work mode (remote / hybrid / onsite, ranked), locations, min salary and currency, company size, industries, notice period, visa needs, companies to exclude
   - Resume upload (PDF/DOCX) to Supabase Storage `resumes/`
-- [ ] Resume parser: send the PDF to Claude (document input) and get structured `resume_json` back (structured outputs): experience, skills, education, projects, achievements
-- [ ] Editable "Master Profile" page (the source of truth for every agent)
+- [x] Resume parser: send the PDF to Claude (document input) and get structured `resume_json` back (structured outputs): experience, skills, education, projects, achievements
+- [x] Editable "Master Profile" page (the source of truth for every agent)
 - [x] `infra/`: Dockerfile, docker-compose, Nginx site + certbot
-- [ ] Hostinger VPS provisioned and CI/CD from GitHub Actions ([DEPLOYMENT.md](DEPLOYMENT.md))
+- [x] Hostinger VPS provisioned and CI/CD from GitHub Actions ([DEPLOYMENT.md](DEPLOYMENT.md))
 
 ### Exit criteria
-✅ Sign up → onboarding → resume parsed → profile editable → live at `https://app.<yourdomain>`
+✅ Sign up → onboarding → resume parsed → profile editable → live at `https://jobpilot.88.222.213.55.nip.io` (**Phase 0 done, 2026-11-28**)
 
 ---
 

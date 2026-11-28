@@ -39,7 +39,22 @@ docker run --rm -p 3001:3000 --env-file .env.local jobpilot-web:local
   - App folders live in `/opt/<app>`. JobPilot: **`/opt/jobpilot`**, port **`127.0.0.1:8170`**.
   - ⚠️ Do **not** run `ufw enable` or install another proxy on 80/443. Other apps depend on the current setup.
 
-## One-time VPS setup
+## ✅ Current status (2026-11-28)
+**Live at https://jobpilot.88.222.213.55.nip.io**: built on the VPS from the Git clone in `/opt/jobpilot/src`, running as `jobpilot-web-1` on `127.0.0.1:8170`, with an HTTPS certificate from certbot.
+
+### Update the live site after pushing new code (current method)
+```bash
+bash /opt/jobpilot/src/infra/scripts/redeploy.sh
+```
+It pulls the latest code, rebuilds the image, restarts the container and runs a health check. If a database migration was added, also run `pnpm db:push` locally first.
+
+### Switching to `jobpilot.datallmai.com` later
+1. GoDaddy DNS: `A jobpilot → 88.222.213.55`
+2. Server: `certbot --nginx -d jobpilot.datallmai.com` (the Nginx file already accepts this name)
+3. Server `.env`: `NEXT_PUBLIC_APP_URL=https://jobpilot.datallmai.com`, then `bash /opt/jobpilot/src/infra/scripts/redeploy.sh`
+4. Supabase → Authentication → URL Configuration: add `https://jobpilot.datallmai.com/**` and set it as the Site URL
+
+## One-time VPS setup (reference: already done)
 1. **DNS** (wherever `datallmai.com` is managed): `A jobpilot → 88.222.213.55`.
 2. **SSH in** (`ssh root@88.222.213.55`), then:
    ```bash
@@ -58,7 +73,10 @@ docker run --rm -p 3001:3000 --env-file .env.local jobpilot-web:local
    `docker login ghcr.io -u mohitviionn-star` (paste the token as the password).
 7. **SSH key for GitHub Actions:** `ssh-keygen -t ed25519 -f ~/gha_jobpilot -N ""`, append `~/gha_jobpilot.pub` to `/root/.ssh/authorized_keys`, and put the private key in the `VPS_SSH_KEY` secret. Then delete the private key file from the server.
 
-## Turn on auto-deploy (GitHub → repo → Settings → Secrets and variables → Actions)
+## Later: automatic deploy from GitHub (optional upgrade)
+Instead of running `redeploy.sh` by hand, GitHub Actions can build and deploy on every push. It needs steps 6–7 above plus these settings.
+
+### Turn on auto-deploy (GitHub → repo → Settings → Secrets and variables → Actions)
 | Type | Name | Value |
 |------|------|-------|
 | Variable | `DEPLOY_ENABLED` | `true` |

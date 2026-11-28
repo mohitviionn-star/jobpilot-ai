@@ -1,7 +1,7 @@
 # Phase 0 Learning Notes: Foundation
 
 > **Goal of Phase 0:** a user can sign up, build a profile, upload a resume that AI reads automatically, and set job priorities.
-> **Status:** ✅ Working on localhost. (Docker/Hostinger deployment is the last remaining Phase 0 item.)
+> **Status:** ✅ Complete. Live at **https://jobpilot.88.222.213.55.nip.io** (Hostinger VPS, Docker, Nginx, HTTPS).
 
 These notes explain **what** we built, **why** we built it that way, and the **theory** behind each tool, so you can understand and change any part of it yourself.
 
@@ -24,6 +24,7 @@ These notes explain **what** we built, **why** we built it that way, and the **t
 14. [Commands cheat sheet](#14-commands-cheat-sheet)
 15. [Glossary](#15-glossary)
 16. [Check yourself](#16-check-yourself)
+17. [Deployment: from laptop to the internet](#17-deployment-from-laptop-to-the-internet)
 
 ---
 
@@ -504,6 +505,86 @@ Try answering these without looking. If you can, you understand Phase 0.
 8. Create a new file `supabase/migrations/<timestamp>_add_phone_to_profiles.sql` with `alter table public.profiles add column phone text;`, then run `pnpm db:push`.
 9. The middleware never received the env vars (they were loaded inside `next.config.ts`). Fixed by loading `.env.local` with `node --env-file` before Next.js starts.
 10. It makes an element smoothly glide to a new position when another element with the same `layoutId` appears (for example, the sliding active-tab highlight).
+</details>
+
+---
+
+## 17. Deployment: from laptop to the internet
+
+### 17.1 The path a request takes
+```
+Your browser
+   │  https://jobpilot.88.222.213.55.nip.io
+   ▼
+DNS (nip.io)  ── "that name means 88.222.213.55"
+   ▼
+Hostinger VPS, port 443
+   ▼
+Nginx (installed on the server, the "front desk" for ALL your sites)
+   │  - holds the HTTPS certificate (from Let's Encrypt via certbot)
+   │  - reads the domain name → finds our site file → forwards to 127.0.0.1:8170
+   ▼
+Docker container "jobpilot-web-1"  (Next.js on port 3000 inside, 8170 outside)
+   ▼
+Supabase + Claude API (over the internet)
+```
+
+### 17.2 Key concepts
+| Concept | Plain explanation |
+|---------|-------------------|
+| **VPS** | A virtual computer you rent, running 24/7. Yours is shared by many of your apps. |
+| **Docker image** | A sealed package: our compiled app + exactly Node 22 + nothing else. It runs the same everywhere. |
+| **Container** | A running copy of an image (like a program started from an installer) |
+| **Multi-stage Dockerfile** | Stage 1 installs packages, stage 2 compiles, stage 3 keeps only the result. The final image is small and contains no source code or dev tools. |
+| **`output: "standalone"`** | Next.js builds a minimal server (`server.js`) with only the files it needs, which is perfect for Docker |
+| **Build args vs runtime env** | `NEXT_PUBLIC_*` values are **baked in at build time** (they end up in browser JavaScript), so they're passed with `--build-arg`. Secrets like `ANTHROPIC_API_KEY` are read **at runtime** from `/opt/jobpilot/.env`, so they're never inside the image. |
+| **docker compose** | A file describing how to run containers: image, port, env file, restart policy, memory limit |
+| **`127.0.0.1:8170:3000`** | Port mapping: the container's port 3000 is exposed **only to the server itself** on 8170. Nobody on the internet can reach it directly; they must go through Nginx. |
+| **Reverse proxy (Nginx)** | Receives all web traffic and forwards each domain to the right app. One Nginx serves all your sites. |
+| **DNS A record** | Maps a name to an IP address (`jobpilot.datallmai.com → 88.222.213.55`) |
+| **nip.io** | Free service where the IP is inside the name, so no DNS setup is needed. Good for testing. |
+| **HTTPS / TLS certificate** | Encrypts traffic and proves the site's identity. **Let's Encrypt** issues free 90-day certificates, and **certbot** gets, installs and auto-renews them. |
+| **Health check** (`/api/health`) | A tiny URL that answers `{"status":"ok"}`, so Docker and scripts can tell if the app is alive |
+| **CI (GitHub Actions)** | Robots that run typecheck, lint, build and a Docker smoke test on every push, so broken code is caught before it reaches the server |
+
+### 17.3 What we did, step by step
+1. **Dockerfile** ([apps/web/Dockerfile](../../apps/web/Dockerfile)): a 3-stage build, run as a non-root user, with a health check.
+2. **`.dockerignore`**: keeps `.env.local`, `node_modules` and `.git` out of the image. Secrets must never be inside an image.
+3. **CI** ([.github/workflows/ci.yml](../../.github/workflows/ci.yml)): every push builds the image on GitHub's machines and tests that it starts.
+4. **Inspected the server before changing anything** (`docker ps`, `ss -ltnp`, `ls /etc/nginx/sites-enabled`). That's how we learned Nginx already owned ports 80/443, so we followed the server's existing conventions instead of adding Caddy.
+5. On the server:
+   - `git clone` into `/opt/jobpilot/src`
+   - created `/opt/jobpilot/.env` + `chmod 600` (only root can read it)
+   - `docker build` in the background (`nohup … &`) with a log file, after the web console dropped the first attempt
+   - `docker compose up -d` → health check OK
+   - Nginx site file → `nginx -t` (test) → `systemctl reload nginx` (gentle reload, other sites unaffected)
+   - `certbot --nginx` → HTTPS
+
+**Updating later:** `bash /opt/jobpilot/src/infra/scripts/redeploy.sh` (pull → build → restart → health check).
+
+### 17.4 Deployment problems we hit
+| Problem | Cause | Fix | Lesson |
+|---------|-------|-----|--------|
+| Local Docker build hung on trivial steps | Docker Desktop on the laptop was overloaded (another project's stack running) | Verified the image in GitHub CI instead | Use clean CI machines as the source of truth |
+| My first plan added Caddy on 80/443 | Assumed an empty server | Inspected first; the server already had host Nginx | **Look before you change a shared server** |
+| `ufw enable` in the original guide | Would have blocked other apps' public ports | Removed from the guide | Firewall changes on shared servers need care |
+| `keepalive ping timeout` during build | The browser web console dropped the connection | `nohup … &` + `--progress=plain` + a log file | Long jobs belong in the background |
+| `â†’` and invisible BOMs in files | Windows PowerShell 5.1 encoding quirks | Rewrote the files; edit with proper tools | Encoding bugs are invisible until something breaks |
+| Wanted `jobpilot.ai` / `jobpilot.platform.ai` | Already owned by others; a subdomain needs its parent domain | Used free `nip.io` now, `jobpilot.datallmai.com` later | You can only create subdomains of domains you own |
+
+### 17.5 Check yourself (deployment)
+11. Why does the container listen on `127.0.0.1:8170` and not `0.0.0.0:8170`?
+12. Why is `NEXT_PUBLIC_SUPABASE_URL` a build argument, but `ANTHROPIC_API_KEY` isn't?
+13. What does `nginx -t && systemctl reload nginx` protect you from?
+14. What would happen to your other sites if we had run `ufw enable` allowing only 22/80/443?
+
+<details>
+<summary>Answers</summary>
+
+11. `127.0.0.1` means only the server itself can connect, so all public traffic must pass through Nginx (with HTTPS and headers). `0.0.0.0` would expose the raw app to the whole internet.
+12. `NEXT_PUBLIC_*` values are copied into browser JavaScript **when the app is compiled**. The API key is a secret read by the server **at runtime** from `.env`, so it never ends up in the image or the browser.
+13. Reloading a broken config. `-t` tests first, and `&&` only reloads if the test passed, so a typo can't take down all your sites.
+14. Apps reached directly on public ports (3000, 4000, 8080, 8123…) would become unreachable.
 </details>
 
 ---
