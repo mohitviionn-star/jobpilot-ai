@@ -97,7 +97,10 @@ export function CopilotView({
   const [text, setText] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }), [items, approval]);
+  // braces matter: newer browsers make scrollIntoView return a Promise, and an effect may only return a clean-up function
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [items, approval]);
 
   async function turn(body: { message?: string; decision?: "approve" | "reject" }) {
     setBusy(true);
