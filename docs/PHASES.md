@@ -56,18 +56,20 @@ Estimates assume one full-stack developer working with AI assistance.
 
 ## Phase 2: AI Copilot + LinkedIn Post Studio (≈ 2 weeks)
 
-> ⏸️ **Parked** by decision (2026-11-29); Phase 3 was done first.
+> Resumed 2026-12-01 after Phases 3–6a. 2a + 2b built; 2c (Post Studio) next.
 
 **Goal:** a chat interface that acts on connected platforms.
 
 ### Tasks
-- [ ] `packages/mcp-servers`: gmail (`create_draft`, reusing the Phase 5 code), linkedin, jobs, each authenticated per user
-- [ ] `apps/worker` agent runtime: Claude tool-use loop where the tools come from the MCP servers the user has connected
-- [ ] Copilot chat UI with streaming responses, tool-call cards ("Reading your posts…") and approve/reject buttons for actions
+- [x] **2a: JobPilot MCP server** at `/api/mcp` (Streamable HTTP, stateless, built per request and bound to one user). 9 tools: `get_my_profile`, `list_job_matches`, `get_job_details`, `get_agent_status`, `get_last_search` (read-only); `run_job_search`, `run_agent_crew`, `run_outreach`, `set_job_status` (actions). One server instead of several per-platform servers: the tools reuse the app's own code (`lib/agents/launch.ts`, `lib/jobs/run-search.ts`).
+- [x] Per-user auth: **personal tokens** (Settings → Use JobPilot in Claude; hashed, revocable, works with Claude Code) + **short-lived signed internal tokens** for the in-app Copilot
+- [x] **2b: Copilot engine**: our server is an MCP *client* of its own MCP server; Claude gets the tools and runs a tool-use loop (max 8 steps) in the web app (no separate worker needed at our size)
+- [x] Copilot chat UI with streaming (NDJSON) tool-call cards and **Approve / Reject** for every action tool (`readOnlyHint: false`)
+- [ ] ⏸️ A `gmail.create_draft` tool for free-form emails: later; drafts are made by the outreach agent today
 - [ ] **Voice profile**: import past LinkedIn posts (LinkedIn data-export upload or paste, see CONNECTORS.md), then Claude extracts tone, structure, hook style, emoji and hashtag habits, and post length. Stored in `voice_profiles`.
 - [ ] **Post Studio**: "Write a post about X in my voice" gives 2–3 variants, which you edit and then **Publish to LinkedIn** (explicit click) or schedule
 - [ ] Chat commands that work in P2: write post, summarise profile, improve headline/about, "what jobs should I target?"
-- [ ] Conversation history in `copilot_threads` / `copilot_messages`
+- [x] Conversation history in `copilot_threads` / `copilot_messages` (tool calls included, plus the pending approval)
 
 ### Exit criteria
 ✅ Prompt *"Review my earlier LinkedIn posts and write a new post in my style about …"* → post generated → published to LinkedIn from JobPilot.
