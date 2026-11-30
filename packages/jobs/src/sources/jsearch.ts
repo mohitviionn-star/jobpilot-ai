@@ -80,11 +80,20 @@ function readQuota(res: Response): ApiQuota | null {
   return { limit, remaining, resetAt: resetIn != null ? new Date(Date.now() + resetIn * 1000) : null };
 }
 
-export async function searchJSearch(q: SearchQuery, onQuota?: (quota: ApiQuota) => void): Promise<NormalizedJob[]> {
+/** Extra JSearch filters (used by saved LinkedIn searches). */
+export interface JSearchExtras {
+  datePosted?: "today" | "3days" | "week" | "month" | "all";
+  employmentTypes?: string[]; // FULLTIME, PARTTIME, CONTRACTOR, INTERN
+  jobRequirements?: string[]; // under_3_years_experience, more_than_3_years_experience, no_experience, no_degree
+}
+
+export async function searchJSearch(q: SearchQuery, onQuota?: (quota: ApiQuota) => void, extras: JSearchExtras = {}): Promise<NormalizedJob[]> {
   if (!jsearchConfigured()) return [];
-  const params = new URLSearchParams({ query: q.role, num_pages: "1", date_posted: "month", country: q.country || "in" });
+  const params = new URLSearchParams({ query: q.role, num_pages: "1", date_posted: extras.datePosted ?? "month", country: q.country || "in" });
   if (q.location && !q.remoteOnly) params.set("location", q.location);
   if (q.remoteOnly) params.set("work_from_home", "true");
+  if (extras.employmentTypes?.length) params.set("employment_types", extras.employmentTypes.join(","));
+  if (extras.jobRequirements?.length) params.set("job_requirements", extras.jobRequirements.join(","));
 
   const res = await fetch(`https://jsearch.p.rapidapi.com/search-v2?${params}`, {
     headers: {

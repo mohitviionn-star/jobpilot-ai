@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getQuotaSnapshot } from "@/lib/jobs/quota";
 import { buildSearchPlan, guessCountry } from "@/lib/jobs/search-plan";
 import { JobsView, type MatchView } from "@/components/jobs/jobs-view";
+import { listLinkedInSearches } from "@/lib/actions/linkedin-searches";
 
 export const metadata: Metadata = { title: "Jobs" };
 
@@ -27,6 +28,7 @@ export default async function JobsPage() {
     supabase.from("job_searches").select("id", { count: "exact", head: true }).eq("user_id", user!.id),
     supabase.from("job_pipelines").select("job_id").eq("user_id", user!.id),
   ]);
+  const linkedinSearches = await listLinkedInSearches();
   const withAgents = new Set((pipelines ?? []).map((p) => p.job_id));
 
   // Same plan the search will use, so we can show its cost up front
@@ -58,6 +60,7 @@ export default async function JobsPage() {
         jsearch: plan.jsearch.length,
       }}
       nextRoles={plan.roles}
+      linkedinSearches={linkedinSearches}
     />
   );
 }

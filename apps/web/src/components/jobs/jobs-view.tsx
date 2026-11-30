@@ -30,6 +30,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/card";
 import { LocalDate, LocalTime, useIsClient } from "@/components/ui/local-time";
 import { applyJobFilters, DEFAULT_FILTERS, JobFilterBar, type JobFilterState } from "./job-filters";
+import { LinkedInSearches } from "./linkedin-searches";
+import type { LinkedInSearchView } from "@/lib/actions/linkedin-searches";
 import { setMatchStatus } from "@/lib/actions/jobs";
 import type { QuotaSnapshot } from "@/lib/jobs/quota";
 import { cn } from "@/lib/utils";
@@ -601,7 +603,9 @@ export function JobsView({
   quota,
   searchCost,
   nextRoles,
+  linkedinSearches,
 }: {
+  linkedinSearches: LinkedInSearchView[];
   initialMatches: MatchView[];
   lastSearchAt: string | null;
   roles: string[];
@@ -715,6 +719,7 @@ export function JobsView({
       </div>
 
       <QuotaBar quota={quota} cost={searchCost} now={now} wantsRemote={workModes.includes("remote")} nextRoles={nextRoles} />
+      {extraSources.jsearch && <LinkedInSearches initial={linkedinSearches} />}
 
       {onlyRemotive && (
         <div className="mt-5 flex items-start gap-3 rounded-2xl border border-brand-100 bg-brand-50/60 p-4 text-sm text-brand-900">

@@ -14,6 +14,7 @@ import {
   searchRemoteOk,
   searchRemotive,
   type ApiQuota,
+  type LinkedInFilters,
   type NormalizedJob,
   type SearchQuery,
 } from "@jobpilot/jobs";
@@ -24,6 +25,8 @@ import type { PreferencesRow, ProfileRow, ResumeRow } from "@/lib/types";
 
 const MAX_AI_SCORED = 24; // per search: keeps it fast and cheap
 const RESCORE_AFTER_DAYS = 7;
+const LINKEDIN_EVERY_MS = 20 * 60 * 60 * 1000; // each saved LinkedIn search runs at most ~once a day
+const LINKEDIN_AI_SLOTS = 10; // of the 24 AI places, up to 10 go to jobs from saved LinkedIn searches
 
 export type SearchEvent =
   | { type: "step"; step: "plan" | "fetch" | "filter" | "score" | "save"; message: string }
@@ -86,8 +89,15 @@ export async function runJobSearch(admin: SupabaseClient, userId: string, send: 
       send({ type: "source", source: "JSearch (LinkedIn · Indeed · Naukri…)", count: 0, error: `Free monthly quota used up. Resets ${reset}` });
     }
 
+    // saved LinkedIn searches: each runs at most once a day (JSearch's free monthly quota is shared)
+    const jsearchReady = jsearchConfigured() && !quota.jsearch.exhausted;
+    const { data: liRows } = await admin.from("linkedin_searches").select("id, label, filters, last_run_at").eq("user_id", userId).eq("enabled", true);
+    const liDue = jsearchReady
+      ? (liRows ?? []).filter((s) => !s.last_run_at || Date.now() - new Date(s.last_run_at).getTime() > LINKEDIN_EVERY_MS)
+      : [];
+
     const sourcesUsed = PLAN_SOURCES.filter((k) => plan[k].length);
-    if (!sourcesUsed.length) throw new SearchError("No job sources are available for your settings. Turn on a source in Connectors → Job sources.");
+    if (!sourcesUsed.length && !liDue.length) throw new SearchError("No job sources are available for your settings. Turn on a source in Connectors → Job sources.");
 
     const { data: searchRow } = await admin.from("job_searches").insert({ user_id: userId, queries: roles, sources: sourcesUsed }).select("id").single();
     searchId = searchRow?.id ?? null;
@@ -108,6 +118,36 @@ export async function runJobSearch(admin: SupabaseClient, userId: string, send: 
       return jobs;
     };
     let latestJSearchQuota: ApiQuota | null = null;
+    const onJSearchQuota = (qt: ApiQuota) => {
+      // keep the LOWEST remaining value seen (requests run in parallel)
+      if (!latestJSearchQuota || (qt.remaining ?? Infinity) < (latestJSearchQuota.remaining ?? Infinity)) latestJSearchQuota = qt;
+    };
+
+    // ---- saved LinkedIn searches (same filters as the user's LinkedIn URL, run through JSearch) ----
+    const liHashes = new Set<string>();
+    const runLinkedIn = async (s: { id: string; label: string; filters: LinkedInFilters }) => {
+      const f = s.filters;
+      try {
+        const remoteOnly = f.workModes.length === 1 && f.workModes[0] === "remote";
+        const jobs = (
+          await searchJSearch({ role: f.keywords, location: f.location ?? undefined, country: f.country ?? country, remoteOnly }, onJSearchQuota, {
+            datePosted: f.datePosted,
+            employmentTypes: f.jsearch.employmentTypes,
+            jobRequirements: f.jsearch.jobRequirements,
+          })
+        ).filter((j) => !f.workModes.length || j.workMode === "unknown" || f.workModes.includes(j.workMode as "remote" | "hybrid" | "onsite"));
+        jobs.forEach((j) => liHashes.add(dedupeHash(j.companyName, j.title, j.location)));
+        send({ type: "source", source: `LinkedIn search: ${s.label}`, count: jobs.length });
+        await admin.from("linkedin_searches").update({ last_run_at: new Date().toISOString(), last_found: jobs.length, last_error: null }).eq("id", s.id);
+        return jobs;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "failed";
+        send({ type: "source", source: `LinkedIn search: ${s.label}`, count: 0, error: message });
+        await admin.from("linkedin_searches").update({ last_run_at: new Date().toISOString(), last_found: 0, last_error: message }).eq("id", s.id);
+        return [];
+      }
+    };
+
     const fetched = (
       await Promise.all([
         runSource("Remotive", plan.remotive, searchRemotive),
@@ -115,12 +155,8 @@ export async function runJobSearch(admin: SupabaseClient, userId: string, send: 
         runSource("Jobicy", plan.jobicy, searchJobicy),
         runSource("RemoteOK", plan.remoteok, searchRemoteOk),
         runSource("Adzuna", plan.adzuna, searchAdzuna),
-        runSource("JSearch (LinkedIn · Indeed · Naukri…)", plan.jsearch, (q) =>
-          searchJSearch(q, (qt) => {
-            // keep the LOWEST remaining value seen (requests run in parallel)
-            if (!latestJSearchQuota || (qt.remaining ?? Infinity) < (latestJSearchQuota.remaining ?? Infinity)) latestJSearchQuota = qt;
-          }),
-        ),
+        runSource("JSearch (LinkedIn · Indeed · Naukri…)", plan.jsearch, (q) => searchJSearch(q, onJSearchQuota)),
+        ...liDue.map((s) => runLinkedIn(s as { id: string; label: string; filters: LinkedInFilters })),
       ])
     )
       .flat()
@@ -137,15 +173,26 @@ export async function runJobSearch(admin: SupabaseClient, userId: string, send: 
       // prefer the version with the longer description
       if (!byHash.has(h) || byHash.get(h)!.description.length < j.description.length) byHash.set(h, j);
     }
-    const { kept, dropped } = hardFilter([...byHash.values()], {
-      workModes: workModes as ("remote" | "hybrid" | "onsite")[],
-      locations: prefs?.locations ?? [],
+    const isLi = (j: NormalizedJob) => liHashes.has(dedupeHash(j.companyName, j.title, j.location));
+    const baseFilters = {
       country,
       excludedCompanies: prefs?.excluded_companies ?? [],
       minSalary: prefs?.min_salary ?? null,
       salaryCurrency: prefs?.currency ?? null,
       maxAgeDays: 45,
+    };
+    const regular = hardFilter([...byHash.values()].filter((j) => !isLi(j)), {
+      ...baseFilters,
+      workModes: workModes as ("remote" | "hybrid" | "onsite")[],
+      locations: prefs?.locations ?? [],
     });
+    // the LinkedIn URL already says which work modes / places the user wants, so those filters
+    // aren't applied twice; excluded companies, salary floor, age and remote-eligibility still are
+    const fromLinkedIn = hardFilter([...byHash.values()].filter(isLi), { ...baseFilters, workModes: ["remote", "hybrid", "onsite"], locations: [] });
+    const kept = [...regular.kept, ...fromLinkedIn.kept];
+    const droppedMap = new Map<string, number>();
+    for (const d of [...regular.dropped, ...fromLinkedIn.dropped]) droppedMap.set(d.reason, (droppedMap.get(d.reason) ?? 0) + d.count);
+    const dropped = [...droppedMap].map(([reason, count]) => ({ reason, count }));
     send({ type: "filter", fetched: fetched.length, unique: byHash.size, kept: kept.length, dropped });
 
     if (!kept.length) {
@@ -187,10 +234,14 @@ export async function runJobSearch(admin: SupabaseClient, userId: string, send: 
     const skills = resume?.parsed_json?.skills ?? [];
     // ranked by keyword fit + the user's OWN work-mode priority, then AI places are shared
     // fairly across their ranked modes (the #1 mode is favoured, the others aren't locked out)
+    const liKeywords = (liDue as { filters: LinkedInFilters }[]).map((s) => s.filters.keywords);
     const candidates = kept
       .filter((j) => !fresh.has(idByHash.get(dedupeHash(j.companyName, j.title, j.location))!))
-      .map((j) => ({ job: j, score: preScore(j, plan.allRoles, skills, workModes) }));
-    const toScore = pickForScoring(candidates, workModes, MAX_AI_SCORED).map((x) => x.job);
+      .map((j) => ({ job: j, score: preScore(j, [...plan.allRoles, ...liKeywords], skills, workModes) }));
+    // jobs from the user's own LinkedIn searches get reserved AI places first (they asked for them explicitly)
+    const liFirst = candidates.filter((c) => isLi(c.job)).sort((a, b) => b.score - a.score).slice(0, LINKEDIN_AI_SLOTS);
+    const rest = candidates.filter((c) => !liFirst.includes(c));
+    const toScore = [...liFirst.map((x) => x.job), ...pickForScoring(rest, workModes, MAX_AI_SCORED - liFirst.length).map((x) => x.job)];
 
     // ---- AI scoring ----
     send({ type: "step", step: "score", message: `AI is reading ${toScore.length} job descriptions against your resume` });
