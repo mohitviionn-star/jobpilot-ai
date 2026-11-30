@@ -8,13 +8,13 @@ import { Bot, Briefcase, ClipboardCheck, LayoutDashboard, ListChecks, Plane, Log
 import { Logo } from "@/components/logo";
 import { cn } from "@/lib/utils";
 
-const NAV = [
+const NAV: { href: string; label: string; icon: typeof Bot; soon?: string }[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/jobs", label: "Jobs", icon: Briefcase },
   { href: "/autopilot", label: "Autopilot", icon: Plane },
   { href: "/runs", label: "Agent runs", icon: ListChecks },
   { href: "/apply", label: "Apply manually", icon: ClipboardCheck },
-  { href: "/copilot", label: "AI Copilot", icon: Bot, soon: "P2" },
+  { href: "/copilot", label: "AI Copilot", icon: Bot },
   { href: "/connectors", label: "Connectors", icon: Plug },
   { href: "/profile", label: "Profile", icon: UserRound },
   { href: "/settings", label: "Settings", icon: Settings },
