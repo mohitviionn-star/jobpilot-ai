@@ -44,11 +44,16 @@ export async function getAutopilot(): Promise<{ settings: AutopilotSettings; run
 }
 
 export async function saveAutopilotSettings(input: AutopilotSettings): Promise<ActionResult> {
-  const { supabase, user } = await requireUser();
+  const { user } = await requireUser();
   const parsed = AutopilotSettingsSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "Some settings are out of range." };
-  const { error } = await supabase.from("autopilot_settings").upsert({ user_id: user.id, ...parsed.data }, { onConflict: "user_id" });
-  if (error) return { ok: false, error: error.message };
+  // Written by the server (user verified above, values validated by Zod). A browser-role upsert fails here,
+  // because "insert or update" also re-writes user_id, which users aren't allowed to update.
+  const { error } = await createAdminClient().from("autopilot_settings").upsert({ user_id: user.id, ...parsed.data }, { onConflict: "user_id" });
+  if (error) {
+    console.error("[autopilot] save settings", error);
+    return { ok: false, error: "Could not save your settings. Please try again." };
+  }
   revalidatePath("/autopilot");
   return { ok: true };
 }

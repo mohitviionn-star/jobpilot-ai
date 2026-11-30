@@ -188,6 +188,19 @@ export function AutopilotView({ initial }: { initial: Data }) {
     if (res.ok) await refresh();
   }
 
+  /** The ON/OFF switch saves immediately (it's the one setting that must never look on while being off). */
+  async function toggleEnabled(enabled: boolean) {
+    const next = { ...data.settings, enabled };
+    setForm((f) => ({ ...f, enabled }));
+    const res = await saveAutopilotSettings(next);
+    if (!res.ok) {
+      setForm((f) => ({ ...f, enabled: !enabled }));
+      return setMsg({ ok: false, text: res.error });
+    }
+    setMsg({ ok: true, text: enabled ? `Autopilot is ON. It runs every day after ${hourLabel(next.run_hour)} (${data.timezone}).` : "Autopilot is OFF." });
+    await refresh();
+  }
+
   async function runNow() {
     if (dirty) await save();
     setStarting(true);
@@ -230,7 +243,7 @@ export function AutopilotView({ initial }: { initial: Data }) {
               <p className="font-bold">{form.enabled ? "Autopilot is ON" : "Autopilot is OFF"}</p>
               <p className="text-xs text-muted">{form.enabled ? `Runs every day after ${hourLabel(form.run_hour)}` : "Turn on to run every day"}</p>
             </div>
-            <Toggle checked={form.enabled} onChange={(v) => set("enabled", v)} />
+            <Toggle checked={form.enabled} onChange={(v) => void toggleEnabled(v)} />
           </div>
 
           <div className="mt-2">
