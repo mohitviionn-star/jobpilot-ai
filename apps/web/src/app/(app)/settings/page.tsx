@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
-import { LogOut, Mail, ShieldCheck } from "lucide-react";
+import { headers } from "next/headers";
+import { Bot, LogOut, Mail, ShieldCheck } from "lucide-react";
+import { McpTokens } from "@/components/settings/mcp-tokens";
+import { listMcpTokens } from "@/lib/actions/mcp-tokens";
 import { getUser } from "@/lib/supabase/server";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { PasswordForm } from "@/components/settings/password-form";
@@ -8,6 +11,12 @@ export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const user = await getUser();
+  const tokens = await listMcpTokens();
+  // the public address of this site (behind Nginx the forwarded headers carry it)
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
+  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+  const mcpUrl = `${proto}://${host}/api/mcp`;
 
   return (
     <div className="max-w-2xl space-y-6">
@@ -29,6 +38,17 @@ export default async function SettingsPage() {
         <CardTitle>Password</CardTitle>
         <CardDescription>Set or change your password, so you can log in without waiting for an email link.</CardDescription>
         <PasswordForm />
+      </Card>
+
+      <Card>
+        <CardTitle className="flex items-center gap-2">
+          <Bot className="size-5 text-brand-600" /> Use JobPilot in Claude
+        </CardTitle>
+        <CardDescription>
+          JobPilot is an MCP server. Create a token to connect Claude Code and ask things like “what are my best matches?” or “run the agents on
+          job X”. Each token only sees your data, and you can revoke it any time.
+        </CardDescription>
+        <McpTokens initial={tokens} mcpUrl={mcpUrl} />
       </Card>
 
       <Card>
