@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 
 // /api/internal: called by our own server (Autopilot timer); those routes check a secret header themselves
-const PUBLIC_PATHS = ["/", "/login", "/signup", "/check-email", "/auth", "/api/health", "/api/internal", "/robots.txt"];
+// /api/mcp: AI clients (Copilot, Claude Code) authenticate with a Bearer token, checked by the route itself
+const PUBLIC_PATHS = ["/", "/login", "/signup", "/check-email", "/auth", "/api/health", "/api/internal", "/api/mcp", "/robots.txt"];
 const AUTH_PAGES = ["/login", "/signup"];
 
 function isPublic(pathname: string) {

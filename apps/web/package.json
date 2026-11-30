@@ -15,6 +15,7 @@
     "@jobpilot/connectors": "workspace:*",
     "@jobpilot/jobs": "workspace:*",
     "@jobpilot/shared": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@react-pdf/renderer": "^4.9.2",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.119.2",

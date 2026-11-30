@@ -7,11 +7,8 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { runOutreach } from "@/lib/agents/outreach";
+import { launchOutreach } from "@/lib/agents/launch";
 import type { ActionResult } from "@/lib/types";
-
-const MAX_RUNS_PER_DAY = 10;
-const STALE_RUN_MS = 10 * 60 * 1000;
 
 async function requireUser() {
   const supabase = await createClient();
@@ -23,30 +20,11 @@ async function requireUser() {
 }
 
 export async function startOutreach(jobId: string, opts: { force?: boolean } = {}): Promise<ActionResult> {
-  const { supabase, user } = await requireUser();
-  const admin = createAdminClient();
-
-  const { data: variant } = await supabase.from("resume_variants").select("pdf_path").eq("user_id", user.id).eq("job_id", jobId).maybeSingle();
-  if (!variant?.pdf_path) return { ok: false, error: "Run the AI agents first, so there's a tailored resume PDF to attach." };
-
-  const { count: gmail } = await supabase.from("connections").select("provider", { count: "exact", head: true }).eq("user_id", user.id).eq("provider", "gmail").eq("status", "connected");
-  if (!gmail) return { ok: false, error: "Connect Gmail first (Connectors page), so JobPilot can save drafts." };
-
-  const { data: existing } = await admin.from("outreach_runs").select("status, updated_at").eq("user_id", user.id).eq("job_id", jobId).maybeSingle();
-  if (existing?.status === "running" && Date.now() - new Date(existing.updated_at).getTime() < STALE_RUN_MS) {
-    return { ok: false, error: "Outreach is already running for this job." };
-  }
-  const since = new Date(Date.now() - 86_400_000).toISOString();
-  const { count } = await admin.from("outreach_runs").select("id", { count: "exact", head: true }).eq("user_id", user.id).gte("updated_at", since);
-  if ((count ?? 0) >= MAX_RUNS_PER_DAY && !existing) return { ok: false, error: `Daily limit reached (${MAX_RUNS_PER_DAY} outreach runs per day).` };
-
-  await admin.from("outreach_runs").upsert(
-    { user_id: user.id, job_id: jobId, status: "queued", steps: {}, current_step: null, error: null, summary: {} },
-    { onConflict: "user_id,job_id" },
-  );
-  void runOutreach(admin, user.id, jobId, opts).catch((e) => console.error("[startOutreach]", e));
-  revalidatePath(`/jobs/${jobId}`);
-  return { ok: true };
+  const { user } = await requireUser();
+  // checks (PDF ready, Gmail connected, daily limit, not running) + background start live in lib/agents/launch.ts
+  const res = await launchOutreach(createAdminClient(), user.id, jobId, opts);
+  if (res.ok) revalidatePath(`/jobs/${jobId}`);
+  return res;
 }
 
 export interface OutreachRunView {
