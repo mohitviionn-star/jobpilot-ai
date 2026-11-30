@@ -33,13 +33,13 @@ export async function autopilotTick() {
       .eq("status", "running")
       .lt("updated_at", new Date(Date.now() - STALE_MS).toISOString());
 
-    const { data: settings } = await admin.from("autopilot_settings").select("user_id, run_hour").eq("enabled", true);
+    const { data: settings } = await admin.from("autopilot_settings").select("user_id, run_hour, run_minute").eq("enabled", true);
     if (!settings?.length) return;
     const { data: profiles } = await admin.from("profiles").select("id, timezone").in("id", settings.map((s) => s.user_id));
 
     for (const s of settings) {
-      const { date, hour } = localNow(profiles?.find((p) => p.id === s.user_id)?.timezone);
-      if (hour < s.run_hour) continue;
+      const { date, hour, minute } = localNow(profiles?.find((p) => p.id === s.user_id)?.timezone);
+      if (hour * 60 + minute < s.run_hour * 60 + (s.run_minute ?? 0)) continue; // not time yet (in THEIR timezone)
       const runId = await claimRun(admin, s.user_id, date, "schedule");
       if (!runId) continue; // already ran today
       console.log(`[autopilot] running for ${s.user_id} (${date})`);
@@ -52,10 +52,6 @@ export async function autopilotTick() {
   }
 }
 
-export function startAutopilotScheduler() {
-  const state = (globalThis.__jobpilotAutopilot ??= { timer: null, busy: false });
-  if (state.timer) return; // already started (dev hot reload)
-  console.log("[autopilot] scheduler started (checks every 5 min)");
-  setTimeout(() => void autopilotTick(), 60_000); // first check shortly after boot
-  state.timer = setInterval(() => void autopilotTick(), TICK_MS);
-}
+// The 5-minute TIMER lives in lib/autopilot/timer.ts (started from instrumentation). It calls
+// /api/internal/autopilot-tick, which runs autopilotTick() inside a normal route handler.
+export { TICK_MS };

@@ -61,16 +61,17 @@ export async function runAutopilot(admin: SupabaseClient, userId: string, runId:
 
     // ------------------------------------------------------------ 2. pick
     await save({ phase: "pick" });
-    const [{ data: matches }, { data: pipelines }, { data: recentContacts }, { data: gmail }] = await Promise.all([
+    const [{ data: matches }, { data: pipelines }, { data: recentContacts }, { data: gmail }, { data: outreachRuns }] = await Promise.all([
       admin
         .from("job_matches")
         .select("job_id, score, status, job:jobs(title, company_name, company_domain)")
         .eq("user_id", userId)
-        .in("status", ["new", "saved"])
+        // in_pipeline is included so jobs whose earlier run FAILED get another try (finished ones are skipped below)
+        .in("status", ["new", "saved", "in_pipeline"])
         .gte("score", settings.min_score)
         .order("score", { ascending: false })
         .limit(200),
-      admin.from("job_pipelines").select("job_id").eq("user_id", userId),
+      admin.from("job_pipelines").select("job_id, status").eq("user_id", userId),
       settings.company_cooldown_days > 0
         ? admin
             .from("contact_log")
@@ -79,8 +80,15 @@ export async function runAutopilot(admin: SupabaseClient, userId: string, runId:
             .gte("drafted_at", new Date(Date.now() - settings.company_cooldown_days * 86_400_000).toISOString())
         : Promise.resolve({ data: [] as { company_key: string }[] }),
       admin.from("connections").select("status").eq("user_id", userId).eq("provider", "gmail").maybeSingle(),
+      admin.from("outreach_runs").select("job_id, status").eq("user_id", userId),
     ]);
-    const done = new Set((pipelines ?? []).map((p) => p.job_id));
+    // "finished" = crew done AND (outreach done, or outreach switched off). Anything else (failed, half-done) is retried.
+    const outreachDone = new Set((outreachRuns ?? []).filter((o) => o.status === "done").map((o) => o.job_id));
+    const done = new Set(
+      (pipelines ?? [])
+        .filter((p) => p.status === "running" || p.status === "queued" || (p.status === "done" && (!settings.run_outreach || outreachDone.has(p.job_id))))
+        .map((p) => p.job_id),
+    );
     const cooled = new Set((recentContacts ?? []).map((c) => c.company_key));
     // contact_log may hold "mercor.com" while a new job only knows the name "Mercor": compare both ways
     const inCooldown = (name: string, domain: string | null) => {

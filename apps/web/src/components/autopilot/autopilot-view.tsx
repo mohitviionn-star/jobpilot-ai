@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 
 type Data = Awaited<ReturnType<typeof getAutopilot>>;
 
-const hourLabel = (h: number) => `${h % 12 === 0 ? 12 : h % 12}:00 ${h < 12 ? "AM" : "PM"}`;
+const timeLabel = (h: number, m = 0) => `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 
 function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -184,7 +184,7 @@ export function AutopilotView({ initial }: { initial: Data }) {
     setSaving(true);
     const res = await saveAutopilotSettings(form);
     setSaving(false);
-    setMsg(res.ok ? { ok: true, text: form.enabled ? `Saved. Autopilot runs daily after ${hourLabel(form.run_hour)} (${data.timezone}).` : "Saved. Autopilot is off." } : { ok: false, text: res.error });
+    setMsg(res.ok ? { ok: true, text: form.enabled ? `Saved. Autopilot runs daily after ${timeLabel(form.run_hour, form.run_minute)} (${data.timezone}).` : "Saved. Autopilot is off." } : { ok: false, text: res.error });
     if (res.ok) await refresh();
   }
 
@@ -197,7 +197,7 @@ export function AutopilotView({ initial }: { initial: Data }) {
       setForm((f) => ({ ...f, enabled: !enabled }));
       return setMsg({ ok: false, text: res.error });
     }
-    setMsg({ ok: true, text: enabled ? `Autopilot is ON. It runs every day after ${hourLabel(next.run_hour)} (${data.timezone}).` : "Autopilot is OFF." });
+    setMsg({ ok: true, text: enabled ? `Autopilot is ON. It runs every day after ${timeLabel(next.run_hour, next.run_minute)} (${data.timezone}).` : "Autopilot is OFF." });
     await refresh();
   }
 
@@ -241,7 +241,7 @@ export function AutopilotView({ initial }: { initial: Data }) {
           <div className={cn("flex items-center justify-between gap-3 rounded-2xl p-4", form.enabled ? "bg-gradient-to-r from-brand-50 to-violet-50" : "bg-canvas")}>
             <div>
               <p className="font-bold">{form.enabled ? "Autopilot is ON" : "Autopilot is OFF"}</p>
-              <p className="text-xs text-muted">{form.enabled ? `Runs every day after ${hourLabel(form.run_hour)}` : "Turn on to run every day"}</p>
+              <p className="text-xs text-muted">{form.enabled ? `Runs every day after ${timeLabel(form.run_hour, form.run_minute)}` : "Turn on to run every day"}</p>
             </div>
             <Toggle checked={form.enabled} onChange={(v) => void toggleEnabled(v)} />
           </div>
@@ -251,17 +251,33 @@ export function AutopilotView({ initial }: { initial: Data }) {
               <NumberField value={form.daily_count} min={1} max={10} suffix="jobs" onChange={(v) => set("daily_count", v)} />
             </Row>
             <Row title="Run time" hint={`Your timezone: ${data.timezone} (change it in Profile)`}>
-              <select
-                value={form.run_hour}
-                onChange={(e) => set("run_hour", Number(e.target.value))}
-                className="h-9 rounded-xl border border-line bg-white px-3 text-sm font-semibold focus:border-brand-400 focus:outline-none"
-              >
-                {Array.from({ length: 24 }, (_, h) => (
-                  <option key={h} value={h}>
-                    {hourLabel(h)}
-                  </option>
-                ))}
-              </select>
+              <div className="flex items-center gap-1.5">
+                <select
+                  aria-label="Hour"
+                  value={form.run_hour}
+                  onChange={(e) => set("run_hour", Number(e.target.value))}
+                  className="h-9 rounded-xl border border-line bg-white px-2 text-sm font-semibold focus:border-brand-400 focus:outline-none"
+                >
+                  {Array.from({ length: 24 }, (_, h) => (
+                    <option key={h} value={h}>
+                      {`${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? "AM" : "PM"}`}
+                    </option>
+                  ))}
+                </select>
+                <span className="font-bold text-muted">:</span>
+                <select
+                  aria-label="Minute"
+                  value={form.run_minute - (form.run_minute % 5)}
+                  onChange={(e) => set("run_minute", Number(e.target.value))}
+                  className="h-9 rounded-xl border border-line bg-white px-2 text-sm font-semibold focus:border-brand-400 focus:outline-none"
+                >
+                  {Array.from({ length: 12 }, (_, i) => i * 5).map((m) => (
+                    <option key={m} value={m}>
+                      {String(m).padStart(2, "0")}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </Row>
             <Row title="Minimum match score" hint="Only jobs scoring at least this much are picked">
               <NumberField value={form.min_score} min={0} max={100} suffix="/ 100" onChange={(v) => set("min_score", v)} />
