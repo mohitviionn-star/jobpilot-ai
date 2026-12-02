@@ -61,13 +61,14 @@ export function applyJobFilters(list: MatchView[], f: JobFilterState, skip?: key
     if (skip !== "mode" && f.mode !== "all" && m.job.work_mode !== f.mode) return false;
     if (skip !== "country" && f.country !== "all" && countryOf(m.job) !== f.country) return false;
     if (skip !== "source" && f.source !== "all" && sourceOf(m.job) !== f.source) return false;
-    if (m.score < f.minScore) return false;
+    if (f.minScore > 0 && (!m.ai_scored || m.score < f.minScore)) return false;
     if (q && !`${m.job.title} ${m.job.company_name} ${m.job.location ?? ""}`.toLowerCase().includes(q)) return false;
     return true;
   });
   return f.sort === "newest"
     ? out.sort((a, b) => new Date(b.job.posted_at ?? 0).getTime() - new Date(a.job.posted_at ?? 0).getTime())
-    : out.sort((a, b) => b.score - a.score);
+    : // AI-scored first (best score first), then the not-yet-scored ones by keyword fit
+      out.sort((a, b) => Number(b.ai_scored) - Number(a.ai_scored) || b.score - a.score || b.keyword_score - a.keyword_score);
 }
 
 function countBy(list: MatchView[], key: (m: MatchView) => string) {

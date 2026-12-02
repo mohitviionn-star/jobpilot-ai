@@ -59,7 +59,8 @@ export function buildMcpServer(admin: SupabaseClient, userId: string) {
       title: "List my job matches",
       description:
         "The user's matched jobs, best score first. Filter by status, minimum score, work mode or a text query (title/company/location). " +
-        "Each job shows whether the agent crew already ran on it.",
+        "Each job shows whether the agent crew already ran on it. Jobs whose score is 'not AI-scored yet' passed the user's filters " +
+        "but the AI hasn't read them; the user can score them with the 'Score with AI' button on the Jobs page.",
       inputSchema: {
         status: z.enum(["new", "saved", "applied", "hidden", "in_pipeline", "active"]).optional().describe("'active' = new + saved + in_pipeline (default)"),
         min_score: z.number().int().min(0).max(100).optional(),
@@ -72,9 +73,11 @@ export function buildMcpServer(admin: SupabaseClient, userId: string) {
     async ({ status, min_score, work_mode, query, limit }) => {
       let q = admin
         .from("job_matches")
-        .select("job_id, score, verdict, status, applied_at, job:jobs!inner(title, company_name, location, work_mode, apply_url, posted_at)")
+        .select("job_id, score, verdict, status, applied_at, ai_scored, job:jobs!inner(title, company_name, location, work_mode, apply_url, posted_at)")
         .eq("user_id", userId)
+        .order("ai_scored", { ascending: false })
         .order("score", { ascending: false })
+        .order("keyword_score", { ascending: false })
         .limit(200);
       q = !status || status === "active" ? q.in("status", ["new", "saved", "in_pipeline"]) : q.eq("status", status);
       if (min_score != null) q = q.gte("score", min_score);
@@ -86,7 +89,7 @@ export function buildMcpServer(admin: SupabaseClient, userId: string) {
       const rows = (data ?? [])
         .map((m) => {
           const j = m.job as unknown as { title: string; company_name: string; location: string | null; work_mode: string; apply_url: string; posted_at: string | null };
-          return { job_id: m.job_id, title: j.title, company: j.company_name, location: j.location, work_mode: j.work_mode, score: m.score, verdict: m.verdict, status: m.status, applied_at: m.applied_at, agent_crew: crew.get(m.job_id) ?? "not run", apply_url: j.apply_url, posted_at: j.posted_at };
+          return { job_id: m.job_id, title: j.title, company: j.company_name, location: j.location, work_mode: j.work_mode, score: m.ai_scored ? m.score : "not AI-scored yet", verdict: m.verdict, status: m.status, applied_at: m.applied_at, agent_crew: crew.get(m.job_id) ?? "not run", apply_url: j.apply_url, posted_at: j.posted_at };
         })
         .filter((r) => !needle || `${r.title} ${r.company} ${r.location ?? ""}`.toLowerCase().includes(needle))
         .slice(0, limit ?? 10);

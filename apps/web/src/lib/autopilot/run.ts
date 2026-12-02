@@ -68,6 +68,7 @@ export async function runAutopilot(admin: SupabaseClient, userId: string, runId:
         .eq("user_id", userId)
         // in_pipeline is included so jobs whose earlier run FAILED get another try (finished ones are skipped below)
         .in("status", ["new", "saved", "in_pipeline"])
+        .eq("ai_scored", true) // never act on a job the AI hasn't read yet
         .gte("score", settings.min_score)
         .order("score", { ascending: false })
         .limit(200),

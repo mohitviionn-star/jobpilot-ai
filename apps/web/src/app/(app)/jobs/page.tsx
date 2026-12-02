@@ -8,7 +8,7 @@ import { listLinkedInSearches } from "@/lib/actions/linkedin-searches";
 
 export const metadata: Metadata = { title: "Jobs" };
 
-const MATCH_SELECT = `job_id, score, verdict, reasons, gaps, status, matched_at, applied_at,
+const MATCH_SELECT = `job_id, score, verdict, reasons, gaps, status, matched_at, applied_at, ai_scored, keyword_score,
   job:jobs ( id, source, title, company_name, company_logo, location, country, work_mode, employment_type,
              salary_min, salary_max, salary_currency, description, apply_url, publisher, posted_at )`;
 
@@ -19,7 +19,15 @@ export default async function JobsPage() {
   } = await supabase.auth.getUser();
 
   const [{ data: matches }, { data: lastSearch }, { data: profile }, { data: prefs }, { data: sourceRows }, quota, { count: searchIndex }, { data: pipelines }] = await Promise.all([
-    supabase.from("job_matches").select(MATCH_SELECT).eq("user_id", user!.id).order("score", { ascending: false }).limit(300).returns<MatchView[]>(),
+    supabase
+      .from("job_matches")
+      .select(MATCH_SELECT)
+      .eq("user_id", user!.id)
+      .order("ai_scored", { ascending: false })
+      .order("score", { ascending: false })
+      .order("keyword_score", { ascending: false })
+      .limit(600)
+      .returns<MatchView[]>(),
     supabase.from("job_searches").select("created_at").eq("user_id", user!.id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("profiles").select("target_roles, location").eq("id", user!.id).single(),
     supabase.from("preferences").select("work_modes, locations, currency").eq("user_id", user!.id).maybeSingle(),

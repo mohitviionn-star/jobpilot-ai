@@ -359,7 +359,7 @@ export function WorkspaceView({
 }: {
   jobId: string;
   job: { id: string; title: string; company_name: string; company_logo: string | null; location: string | null; work_mode: string; apply_url: string; publisher: string | null };
-  match: { score: number; verdict: string | null; reasons: string[]; gaps: string[]; status: string; applied_at: string | null };
+  match: { score: number; verdict: string | null; reasons: string[]; gaps: string[]; status: string; applied_at: string | null; ai_scored: boolean };
   pipeline: PipelineView | null;
   brief: CompanyBrief | null;
   variant: VariantView | null;
@@ -431,7 +431,11 @@ export function WorkspaceView({
           {match.verdict && <p className="mt-2 text-sm">{match.verdict}</p>}
         </div>
         <div className="flex flex-col items-end gap-2">
-          <span className="rounded-full bg-emerald-50 px-3 py-1 text-sm font-bold text-emerald-700">Match {match.score}</span>
+          {match.ai_scored ? (
+            <span className="rounded-full bg-emerald-50 px-3 py-1 text-sm font-bold text-emerald-700">Match {match.score}</span>
+          ) : (
+            <span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-bold text-slate-600">Not AI-scored yet</span>
+          )}
           <a href={job.apply_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-600 hover:underline">
             Open posting <ExternalLink className="size-3.5" />
           </a>

@@ -32,7 +32,7 @@ import { LocalDate, LocalTime, useIsClient } from "@/components/ui/local-time";
 import { applyJobFilters, DEFAULT_FILTERS, JobFilterBar, type JobFilterState } from "./job-filters";
 import { LinkedInSearches } from "./linkedin-searches";
 import type { LinkedInSearchView } from "@/lib/actions/linkedin-searches";
-import { setMatchStatus } from "@/lib/actions/jobs";
+import { scoreMoreMatches, setMatchStatus } from "@/lib/actions/jobs";
 import { appliedHints, type AppliedHint } from "@/lib/jobs/applied-hints";
 import type { QuotaSnapshot } from "@/lib/jobs/quota";
 import { cn } from "@/lib/utils";
@@ -46,6 +46,9 @@ export interface MatchView {
   status: JobMatchStatus;
   matched_at: string;
   applied_at: string | null;
+  /** false = passed your filters, but the AI hasn't read it yet (score is unknown) */
+  ai_scored: boolean;
+  keyword_score: number;
   /** the agent crew has run for this job (set by the page) */
   agents?: boolean;
   job: {
@@ -73,7 +76,7 @@ type SearchEvent =
   | { type: "source"; source: string; count: number; error?: string }
   | { type: "filter"; fetched: number; unique: number; kept: number; dropped: { reason: string; count: number }[] }
   | { type: "progress"; done: number; total: number }
-  | { type: "done"; newMatches: number; scored: number; reused: number; topScore: number | null }
+  | { type: "done"; newMatches: number; scored: number; reused: number; topScore: number | null; unscored?: number }
   | { type: "error"; message: string };
 
 const TABS: { id: string; label: string; statuses: JobMatchStatus[] }[] = [
@@ -188,10 +191,21 @@ function JobCard({
             <Building2 className="size-3.5" /> {j.company_name}
           </p>
         </div>
-        <div className="flex flex-col items-center">
-          <ScoreRing score={match.score} />
-          <span className={cn("mt-1 text-[10px] font-bold tracking-wide uppercase", tone.text)}>{tone.label}</span>
-        </div>
+        {match.ai_scored ? (
+          <div className="flex flex-col items-center">
+            <ScoreRing score={match.score} />
+            <span className={cn("mt-1 text-[10px] font-bold tracking-wide uppercase", tone.text)}>{tone.label}</span>
+          </div>
+        ) : (
+          <span
+            className="grid size-16 shrink-0 place-items-center rounded-full border-2 border-dashed border-slate-300 text-center text-[10px] leading-tight font-bold text-slate-500"
+            title="Passed your filters; the AI hasn't read it yet. Use “Score with AI” above the list."
+          >
+            NOT
+            <br />
+            SCORED
+          </span>
+        )}
       </div>
 
       {hint && (
@@ -321,7 +335,7 @@ function JobDrawer({ match, onClose, onStatus }: { match: MatchView; onClose: ()
               {j.location ? ` · ${j.location}` : ""}
             </p>
           </div>
-          <ScoreRing score={match.score} size={72} />
+          {match.ai_scored && <ScoreRing score={match.score} size={72} />}
           <button onClick={onClose} className="cursor-pointer rounded-lg p-2 hover:bg-canvas" aria-label="Close">
             <X className="size-5" />
           </button>
@@ -332,6 +346,9 @@ function JobDrawer({ match, onClose, onStatus }: { match: MatchView; onClose: ()
             <p className="flex items-center gap-2 text-sm font-semibold">
               <Sparkles className="size-4 text-brand-500" /> AI match analysis
             </p>
+            {!match.ai_scored && (
+              <p className="mt-2 text-sm text-muted">This job passed your filters, but the AI hasn&apos;t read it yet. Use “Score with AI” above the job list.</p>
+            )}
             {match.verdict && <p className="mt-2 text-sm">{match.verdict}</p>}
             <div className="mt-3 grid gap-4 sm:grid-cols-2">
               <div>
@@ -434,8 +451,8 @@ function SearchPanel({ events, running }: { events: SearchEvent[]; running: bool
             {done && (
               <motion.li initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="flex items-center gap-3 text-sm font-semibold text-emerald-300">
                 <Sparkles className="size-4" />
-                {done.scored
-                  ? `${done.scored} jobs scored${done.topScore != null ? `, best match ${done.topScore}/100` : ""}`
+                {done.scored || done.unscored
+                  ? `${done.scored} jobs scored by AI${done.topScore != null ? `, best match ${done.topScore}/100` : ""}${done.unscored ? ` · ${done.unscored} more kept for you (not AI-scored yet)` : ""}`
                   : done.reused
                     ? "No new jobs since your last search. Your matches are up to date."
                     : "No jobs passed your filters this time. Try widening your priorities."}
@@ -671,6 +688,19 @@ export function JobsView({
   const hints = useMemo(() => appliedHints(matches), [matches]);
   const [hideSeen, setHideSeen] = useState(false);
   const seenInTab = tabBase.filter((m) => hints.has(m.job_id)).length;
+  const unscoredInTab = tab === "matches" || tab === "saved" ? tabBase.filter((m) => !m.ai_scored).length : 0;
+  const [scoring, setScoring] = useState(false);
+  const [scoreMsg, setScoreMsg] = useState<string | null>(null);
+
+  async function scoreMore() {
+    setScoring(true);
+    setScoreMsg(null);
+    const res = await scoreMoreMatches();
+    setScoring(false);
+    if (!res.ok) return setScoreMsg(res.error);
+    setScoreMsg(res.data?.scored ? `Done: ${res.data.scored} jobs scored. ${res.data.remaining ? `${res.data.remaining} still to go.` : "All caught up."}` : "Nothing left to score.");
+    router.refresh();
+  }
   const visible = useMemo(
     () => applyJobFilters(hideSeen ? tabBase.filter((m) => !hints.has(m.job_id)) : tabBase, filters),
     [tabBase, filters, hideSeen, hints],
@@ -783,6 +813,21 @@ export function JobsView({
       </div>
 
       {tabBase.length > 0 && <JobFilterBar base={tabBase} filters={filters} onChange={setFilters} shown={visible.length} />}
+      {unscoredInTab > 0 && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-100 bg-brand-50/60 p-4 text-sm text-brand-900">
+          <p className="flex items-start gap-2">
+            <Info className="mt-0.5 size-4 shrink-0" />
+            <span>
+              <b>{unscoredInTab}</b> more {unscoredInTab === 1 ? "job" : "jobs"} passed your filters but the AI hasn&apos;t read {unscoredInTab === 1 ? "it" : "them"} yet
+              (shown at the end as <b>Not scored</b>). Each search scores the best ones automatically
+              {scoreMsg ? <span className="mt-1 block font-semibold">{scoreMsg}</span> : "."}
+            </span>
+          </p>
+          <Button size="sm" onClick={scoreMore} loading={scoring}>
+            <Sparkles className="size-4" /> {scoring ? "AI is reading…" : `Score next ${Math.min(24, unscoredInTab)} with AI`}
+          </Button>
+        </div>
+      )}
       {seenInTab > 0 && (
         <label className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-sm shadow-sm">
           <input type="checkbox" checked={hideSeen} onChange={(e) => setHideSeen(e.target.checked)} className="size-4 accent-brand-600" />

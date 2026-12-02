@@ -33,10 +33,98 @@ export type SearchEvent =
   | { type: "source"; source: string; count: number; error?: string }
   | { type: "filter"; fetched: number; unique: number; kept: number; dropped: { reason: string; count: number }[] }
   | { type: "progress"; done: number; total: number }
-  | { type: "done"; newMatches: number; scored: number; reused: number; topScore: number | null }
+  | { type: "done"; newMatches: number; scored: number; reused: number; topScore: number | null; unscored?: number }
   | { type: "error"; message: string };
 
 export type SearchResult = Extract<SearchEvent, { type: "done" }>;
+
+/** What the AI scorer needs to know about the candidate (same for searches and "Score with AI"). */
+function candidateContext(profile: ProfileRow, prefs: PreferencesRow | null, resume: Pick<ResumeRow, "parsed_json"> | null, roles: string[], workModes: string[]) {
+  return {
+    targetRoles: roles,
+    seniority: profile.seniority,
+    yearsExperience: profile.years_experience,
+    location: profile.location,
+    workModes,
+    locations: prefs?.locations ?? [],
+    minSalary: prefs?.min_salary ?? null,
+    currency: prefs?.currency ?? null,
+    visaRequired: prefs?.visa_required ?? false,
+    resume: resume?.parsed_json ?? null,
+  };
+}
+
+const MAX_SCORED_PER_HOUR = 96; // "Score with AI" cost guard: about 4 clicks an hour
+
+/**
+ * "Score with AI": the AI reads the best not-yet-scored matches (by keyword fit), up to MAX_AI_SCORED per click.
+ * No new fetching, so it doesn't use any job-API quota.
+ */
+export async function scoreUnscoredMatches(admin: SupabaseClient, userId: string): Promise<{ scored: number; remaining: number }> {
+  const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
+  const { count: recent } = await admin.from("job_matches").select("job_id", { count: "exact", head: true }).eq("user_id", userId).eq("ai_scored", true).gte("matched_at", hourAgo);
+  if ((recent ?? 0) >= MAX_SCORED_PER_HOUR) throw new SearchError("The AI already scored a lot of jobs for you this hour. Try again in a little while.");
+
+  const [{ data: profile }, { data: prefs }, { data: resume }, { data: rows }] = await Promise.all([
+    admin.from("profiles").select("*").eq("id", userId).single<ProfileRow>(),
+    admin.from("preferences").select("*").eq("user_id", userId).maybeSingle<PreferencesRow>(),
+    admin.from("resumes").select("parsed_json").eq("user_id", userId).eq("is_master", true).maybeSingle<Pick<ResumeRow, "parsed_json">>(),
+    admin
+      .from("job_matches")
+      .select(
+        "job_id, job:jobs(source, external_id, title, company_name, company_domain, company_logo, location, country, work_mode, employment_type, salary_min, salary_max, salary_currency, description, apply_url, publisher, posted_at)",
+      )
+      .eq("user_id", userId)
+      .eq("ai_scored", false)
+      .in("status", ["new", "saved"])
+      .order("keyword_score", { ascending: false })
+      .limit(MAX_AI_SCORED),
+  ]);
+  if (!profile) throw new Error("Profile not found");
+  type J = { source: NormalizedJob["source"]; external_id: string; title: string; company_name: string; company_domain: string | null; company_logo: string | null; location: string | null; country: string | null; work_mode: NormalizedJob["workMode"]; employment_type: string | null; salary_min: number | null; salary_max: number | null; salary_currency: string | null; description: string | null; apply_url: string; publisher: string | null; posted_at: string | null };
+  const items = ((rows ?? []) as unknown as { job_id: string; job: J | null }[]).filter((r) => r.job);
+  if (!items.length) return { scored: 0, remaining: 0 };
+
+  const roles = profile.target_roles.length ? profile.target_roles : resume?.parsed_json?.headline ? [resume.parsed_json.headline] : [];
+  const workModes = prefs?.work_modes?.length ? prefs.work_modes : ["remote", "hybrid", "onsite"];
+  const idOf = new Map<NormalizedJob, string>();
+  const jobs = items.map(({ job_id, job: j }) => {
+    const n: NormalizedJob = {
+      source: j!.source,
+      externalId: j!.external_id,
+      title: j!.title,
+      companyName: j!.company_name,
+      companyDomain: j!.company_domain,
+      companyLogo: j!.company_logo,
+      location: j!.location,
+      country: j!.country,
+      workMode: j!.work_mode,
+      employmentType: j!.employment_type,
+      salaryMin: j!.salary_min,
+      salaryMax: j!.salary_max,
+      salaryCurrency: j!.salary_currency,
+      description: j!.description ?? "",
+      applyUrl: j!.apply_url,
+      publisher: j!.publisher,
+      postedAt: j!.posted_at ? new Date(j!.posted_at) : null,
+    };
+    idOf.set(n, job_id);
+    return n;
+  });
+
+  const scores = await scoreJobs(candidateContext(profile, prefs, resume, roles, workModes), jobs);
+  await Promise.all(
+    [...scores].map(([job, s]) =>
+      admin
+        .from("job_matches")
+        .update({ score: s.score, verdict: s.verdict, reasons: s.reasons.slice(0, 3), gaps: s.gaps.slice(0, 3), ai_scored: true, matched_at: new Date().toISOString() })
+        .eq("user_id", userId)
+        .eq("job_id", idOf.get(job)!),
+    ),
+  );
+  const { count: remaining } = await admin.from("job_matches").select("job_id", { count: "exact", head: true }).eq("user_id", userId).eq("ai_scored", false).in("status", ["new", "saved"]);
+  return { scored: scores.size, remaining: remaining ?? 0 };
+}
 
 /** A problem the user can act on (shown as-is). Other errors are logged and shown generically. */
 export class SearchError extends Error {}
@@ -229,11 +317,18 @@ export async function runJobSearch(admin: SupabaseClient, userId: string, send: 
     const idByHash = new Map(saved!.map((r) => [r.dedupe_hash as string, r.id as string]));
 
     // ---- reuse recent scores; pick the most promising new ones for AI ----
-    const { data: existing } = await admin.from("job_matches").select("job_id, matched_at, score, status").eq("user_id", userId).in("job_id", [...idByHash.values()]);
-    // skipped by the AI: recently scored jobs, and ones you already applied to or hid (no point paying to re-score those)
+    const { data: existing } = await admin.from("job_matches").select("job_id, matched_at, score, status, ai_scored").eq("user_id", userId).in("job_id", [...idByHash.values()]);
+    const hasRow = new Set((existing ?? []).map((m) => m.job_id));
+    // skipped by the AI: recently AI-scored jobs, and ones you already applied to or hid (no point paying to re-score those).
+    // Jobs kept earlier WITHOUT an AI score stay candidates, so they get scored in a later search.
     const fresh = new Set(
       (existing ?? [])
-        .filter((m) => m.status === "applied" || m.status === "hidden" || Date.now() - new Date(m.matched_at).getTime() < RESCORE_AFTER_DAYS * 86_400_000)
+        .filter(
+          (m) =>
+            m.status === "applied" ||
+            m.status === "hidden" ||
+            (m.ai_scored && Date.now() - new Date(m.matched_at).getTime() < RESCORE_AFTER_DAYS * 86_400_000),
+        )
         .map((m) => m.job_id),
     );
     const skills = resume?.parsed_json?.skills ?? [];
@@ -252,22 +347,9 @@ export async function runJobSearch(admin: SupabaseClient, userId: string, send: 
     send({ type: "step", step: "score", message: `AI is reading ${toScore.length} job descriptions against your resume` });
     send({ type: "progress", done: 0, total: toScore.length });
     const scores = toScore.length
-      ? await scoreJobs(
-          {
-            targetRoles: roles,
-            seniority: profile.seniority,
-            yearsExperience: profile.years_experience,
-            location: profile.location,
-            workModes,
-            locations: prefs?.locations ?? [],
-            minSalary: prefs?.min_salary ?? null,
-            currency: prefs?.currency ?? null,
-            visaRequired: prefs?.visa_required ?? false,
-            resume: resume?.parsed_json ?? null,
-          },
-          toScore,
-          { onProgress: (done, total) => send({ type: "progress", done, total }) },
-        )
+      ? await scoreJobs(candidateContext(profile, prefs, resume, roles, workModes), toScore, {
+          onProgress: (done, total) => send({ type: "progress", done, total }),
+        })
       : new Map();
 
     // ---- save matches (status is left untouched for existing rows) ----
@@ -279,6 +361,7 @@ export async function runJobSearch(admin: SupabaseClient, userId: string, send: 
       verdict: s.verdict,
       reasons: s.reasons.slice(0, 3),
       gaps: s.gaps.slice(0, 3),
+      ai_scored: true,
       matched_at: new Date().toISOString(),
     }));
     if (matchRows.length) {
@@ -292,13 +375,26 @@ export async function runJobSearch(admin: SupabaseClient, userId: string, send: 
       );
     }
 
+    // ---- keep EVERY other job that passed your filters (no AI cost): shown as "not AI-scored yet" ----
+    const scoredJobs = new Set(scores.keys());
+    const unscoredRows = candidates
+      .filter((c) => !scoredJobs.has(c.job))
+      .map((c) => ({ id: idByHash.get(dedupeHash(c.job.companyName, c.job.title, c.job.location))!, keyword: c.score }))
+      .filter((r) => r.id && !hasRow.has(r.id))
+      .map((r) => ({ user_id: userId, job_id: r.id, score: 0, ai_scored: false, keyword_score: Math.max(0, Math.min(999, Math.round(r.keyword))), matched_at: new Date().toISOString() }));
+    if (unscoredRows.length) {
+      // ignoreDuplicates: never touch a row that already exists (keeps its score and status)
+      const { error } = await admin.from("job_matches").upsert(unscoredRows, { onConflict: "user_id,job_id", ignoreDuplicates: true });
+      if (error) console.error("[search] saving unscored jobs", error.message);
+    }
+
     await admin
       .from("job_searches")
       .update({ status: "done", fetched_count: fetched.length, kept_count: kept.length, scored_count: matchRows.length, finished_at: new Date().toISOString() })
       .eq("id", searchId);
 
     const top = matchRows.length ? Math.max(...matchRows.map((m) => m.score)) : null;
-    const done: SearchResult = { type: "done", newMatches: matchRows.length, scored: matchRows.length, reused: fresh.size, topScore: top };
+    const done: SearchResult = { type: "done", newMatches: matchRows.length, scored: matchRows.length, reused: fresh.size, topScore: top, unscored: unscoredRows.length };
     send(done);
     return done;
   } catch (err) {
