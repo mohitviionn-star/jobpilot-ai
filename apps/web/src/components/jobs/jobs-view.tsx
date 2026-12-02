@@ -33,6 +33,7 @@ import { applyJobFilters, DEFAULT_FILTERS, JobFilterBar, type JobFilterState } f
 import { LinkedInSearches } from "./linkedin-searches";
 import type { LinkedInSearchView } from "@/lib/actions/linkedin-searches";
 import { setMatchStatus } from "@/lib/actions/jobs";
+import { appliedHints, type AppliedHint } from "@/lib/jobs/applied-hints";
 import type { QuotaSnapshot } from "@/lib/jobs/quota";
 import { cn } from "@/lib/utils";
 
@@ -151,11 +152,13 @@ const MODE_LABEL = { remote: "Remote", hybrid: "Hybrid", onsite: "Onsite", unkno
 
 function JobCard({
   match,
+  hint,
   onStatus,
   onOpen,
   index,
 }: {
   match: MatchView;
+  hint?: AppliedHint;
   onStatus: (s: JobMatchStatus) => void;
   onOpen: () => void;
   index: number;
@@ -190,6 +193,27 @@ function JobCard({
           <span className={cn("mt-1 text-[10px] font-bold tracking-wide uppercase", tone.text)}>{tone.label}</span>
         </div>
       </div>
+
+      {hint && (
+        <p
+          className={cn(
+            "mt-3 flex items-start gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold",
+            hint.kind === "role" ? "bg-emerald-50 text-emerald-800" : "bg-sky-50 text-sky-800",
+          )}
+          title={`You applied to “${hint.title}” at ${hint.company}`}
+        >
+          <CheckCircle2 className="mt-px size-3.5 shrink-0" />
+          <span>
+            {hint.kind === "role" ? "Already applied (same role, re-posted)" : `Applied at ${hint.company} before`}
+            {hint.appliedAt ? (
+              <>
+                {" "}
+                · <LocalDate iso={hint.appliedAt} />
+              </>
+            ) : null}
+          </span>
+        </p>
+      )}
 
       <div className="mt-3 flex flex-wrap gap-1.5">
         <Badge tone={j.work_mode === "remote" ? "accent" : j.work_mode === "unknown" ? "slate" : "brand"}>{MODE_LABEL[j.work_mode]}</Badge>
@@ -643,7 +667,14 @@ export function JobsView({
     const t = TABS.find((x) => x.id === tab)!;
     return matches.filter((m) => t.statuses.includes(m.status));
   }, [matches, tab]);
-  const visible = useMemo(() => applyJobFilters(tabBase, filters), [tabBase, filters]);
+  // re-posts of roles/companies you already applied to (recomputed instantly when you mark one applied)
+  const hints = useMemo(() => appliedHints(matches), [matches]);
+  const [hideSeen, setHideSeen] = useState(false);
+  const seenInTab = tabBase.filter((m) => hints.has(m.job_id)).length;
+  const visible = useMemo(
+    () => applyJobFilters(hideSeen ? tabBase.filter((m) => !hints.has(m.job_id)) : tabBase, filters),
+    [tabBase, filters, hideSeen, hints],
+  );
 
   async function runSearch() {
     setRunning(true);
@@ -752,12 +783,18 @@ export function JobsView({
       </div>
 
       {tabBase.length > 0 && <JobFilterBar base={tabBase} filters={filters} onChange={setFilters} shown={visible.length} />}
+      {seenInTab > 0 && (
+        <label className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-sm shadow-sm">
+          <input type="checkbox" checked={hideSeen} onChange={(e) => setHideSeen(e.target.checked)} className="size-4 accent-brand-600" />
+          Hide jobs at companies I already applied to <span className="text-muted">({seenInTab})</span>
+        </label>
+      )}
 
       {visible.length ? (
         <motion.div layout className="mt-6 grid gap-5 md:grid-cols-2 xl:grid-cols-3" style={{ perspective: 1200 }}>
           <AnimatePresence mode="popLayout">
             {visible.map((m, i) => (
-              <JobCard key={m.job_id} match={m} index={i} onOpen={() => setOpen(m)} onStatus={(s) => changeStatus(m.job_id, s)} />
+              <JobCard key={m.job_id} match={m} hint={hints.get(m.job_id)} index={i} onOpen={() => setOpen(m)} onStatus={(s) => changeStatus(m.job_id, s)} />
             ))}
           </AnimatePresence>
         </motion.div>

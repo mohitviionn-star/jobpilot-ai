@@ -229,8 +229,13 @@ export async function runJobSearch(admin: SupabaseClient, userId: string, send: 
     const idByHash = new Map(saved!.map((r) => [r.dedupe_hash as string, r.id as string]));
 
     // ---- reuse recent scores; pick the most promising new ones for AI ----
-    const { data: existing } = await admin.from("job_matches").select("job_id, matched_at, score").eq("user_id", userId).in("job_id", [...idByHash.values()]);
-    const fresh = new Set((existing ?? []).filter((m) => Date.now() - new Date(m.matched_at).getTime() < RESCORE_AFTER_DAYS * 86_400_000).map((m) => m.job_id));
+    const { data: existing } = await admin.from("job_matches").select("job_id, matched_at, score, status").eq("user_id", userId).in("job_id", [...idByHash.values()]);
+    // skipped by the AI: recently scored jobs, and ones you already applied to or hid (no point paying to re-score those)
+    const fresh = new Set(
+      (existing ?? [])
+        .filter((m) => m.status === "applied" || m.status === "hidden" || Date.now() - new Date(m.matched_at).getTime() < RESCORE_AFTER_DAYS * 86_400_000)
+        .map((m) => m.job_id),
+    );
     const skills = resume?.parsed_json?.skills ?? [];
     // ranked by keyword fit + the user's OWN work-mode priority, then AI places are shared
     // fairly across their ranked modes (the #1 mode is favoured, the others aren't locked out)
