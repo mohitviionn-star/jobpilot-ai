@@ -13,6 +13,11 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@jobpilot/shared", "@jobpilot/connectors", "@jobpilot/jobs"],
   // Loaded by Node directly (not bundled): react-pdf needs the normal React build, not the react-server one
   serverExternalPackages: ["mammoth", "@react-pdf/renderer"],
+  // pdfkit loads its standard fonts (Helvetica…) through a runtime require the file tracer can't see,
+  // so the standalone/Docker build left them out ("Cannot load the standard font"). Copy them explicitly.
+  outputFileTracingIncludes: {
+    "/**/*": ["../../node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/standard-fonts/**"],
+  },
   // Lint runs as its own step (`pnpm lint`, also in CI); skip the duplicate inside `next build`
   eslint: { ignoreDuringBuilds: true },
   experimental: {
