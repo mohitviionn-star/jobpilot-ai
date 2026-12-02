@@ -32,9 +32,10 @@ function outcome(r: RunRow) {
   return { key: "resume", label: "Resume ready, outreach not run", cls: "bg-slate-100 text-slate-600", icon: Send };
 }
 
+// "Drafts ready" first: those are the emails waiting for you in Gmail
 const FILTERS = [
-  { key: "all", label: "All" },
   { key: "drafts", label: "Drafts ready" },
+  { key: "all", label: "All" },
   { key: "manual", label: "Apply manually" },
   { key: "resume", label: "Outreach not run" },
   { key: "applied", label: "Applied" },
@@ -53,8 +54,9 @@ function Dot({ status }: { status?: string }) {
 }
 
 export function RunsView({ rows }: { rows: RunRow[] }) {
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>("all");
   const withOutcome = rows.map((r) => ({ r, o: outcome(r) }));
+  // open on "Drafts ready" when there are drafts waiting, otherwise show everything
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>(() => (withOutcome.some((x) => x.o.key === "drafts") ? "drafts" : "all"));
   const count = (k: string) => (k === "all" ? rows.length : withOutcome.filter((x) => x.o.key === k).length);
   const shown = withOutcome.filter((x) => filter === "all" || x.o.key === filter);
   const totalDrafts = rows.reduce((n, r) => n + (r.outreach?.drafts ?? 0), 0);
