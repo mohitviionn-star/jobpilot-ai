@@ -18,7 +18,7 @@ export default async function JobWorkspacePage({ params }: { params: Promise<{ j
   const [{ data: match }, { data: pipeline }, { data: research }, { data: variant }, { data: master }] = await Promise.all([
     supabase
       .from("job_matches")
-      .select("score, verdict, reasons, gaps, status, job:jobs(id, title, company_name, company_logo, location, work_mode, apply_url, publisher, description)")
+      .select("score, verdict, reasons, gaps, status, applied_at, job:jobs(id, title, company_name, company_logo, location, work_mode, apply_url, publisher, description)")
       .eq("user_id", user!.id)
       .eq("job_id", jobId)
       .maybeSingle(),
@@ -44,7 +44,7 @@ export default async function JobWorkspacePage({ params }: { params: Promise<{ j
     <WorkspaceView
       jobId={jobId}
       job={job}
-      match={{ score: match.score, verdict: match.verdict, reasons: match.reasons as string[], gaps: match.gaps as string[] }}
+      match={{ score: match.score, verdict: match.verdict, reasons: match.reasons as string[], gaps: match.gaps as string[], status: match.status, applied_at: match.applied_at }}
       pipeline={pipeline}
       brief={(research?.brief as CompanyBrief) ?? null}
       variant={

@@ -27,6 +27,8 @@ import {
 import type { CompanyBrief, Resume } from "@jobpilot/shared";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/card";
+import { LocalDate } from "@/components/ui/local-time";
+import { setMatchStatus } from "@/lib/actions/jobs";
 import { getPipeline, getTailoredPdfUrl, startPipeline, type PipelineView } from "@/lib/actions/pipeline";
 import { cn } from "@/lib/utils";
 import { OutreachPanel } from "./outreach-panel";
@@ -357,7 +359,7 @@ export function WorkspaceView({
 }: {
   jobId: string;
   job: { id: string; title: string; company_name: string; company_logo: string | null; location: string | null; work_mode: string; apply_url: string; publisher: string | null };
-  match: { score: number; verdict: string | null; reasons: string[]; gaps: string[] };
+  match: { score: number; verdict: string | null; reasons: string[]; gaps: string[]; status: string; applied_at: string | null };
   pipeline: PipelineView | null;
   brief: CompanyBrief | null;
   variant: VariantView | null;
@@ -368,6 +370,19 @@ export function WorkspaceView({
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>(variant ? "resume" : "brief");
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [appliedAt, setAppliedAt] = useState<string | null>(match.status === "applied" ? (match.applied_at ?? new Date().toISOString()) : null);
+  const [savingApplied, setSavingApplied] = useState(false);
+
+  async function toggleApplied() {
+    const next = !appliedAt;
+    setSavingApplied(true);
+    // same as the Jobs list: undo puts it back in your matches (the DB trigger sets/clears applied_at)
+    const res = await setMatchStatus(jobId, next ? "applied" : "new");
+    setSavingApplied(false);
+    if (!res.ok) return setError(res.error);
+    setAppliedAt(next ? new Date().toISOString() : null);
+    router.refresh();
+  }
 
   const active = pipeline?.status === "queued" || pipeline?.status === "running";
 
@@ -420,6 +435,20 @@ export function WorkspaceView({
           <a href={job.apply_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-600 hover:underline">
             Open posting <ExternalLink className="size-3.5" />
           </a>
+          {appliedAt ? (
+            <span className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-1.5 text-sm font-semibold text-emerald-700">
+                <CheckCircle2 className="size-4" /> Applied <LocalDate iso={appliedAt} />
+              </span>
+              <button onClick={toggleApplied} disabled={savingApplied} className="cursor-pointer text-xs font-semibold text-muted hover:text-ink hover:underline">
+                Undo
+              </button>
+            </span>
+          ) : (
+            <Button size="sm" onClick={toggleApplied} loading={savingApplied}>
+              <CheckCircle2 className="size-4" /> Mark as applied
+            </Button>
+          )}
         </div>
       </div>
 
