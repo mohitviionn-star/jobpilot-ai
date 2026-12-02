@@ -63,6 +63,123 @@ export async function lastCompanyContact(admin: SupabaseClient, userId: string, 
   return data?.find((r) => r.job_id !== exceptJobId)?.drafted_at ?? null;
 }
 
+// ------------------------------------------------------------ shared by the full run and the per-contact button
+type JobRow = { title: string; company_name: string; description: string | null };
+type WriteCtx = { job: JobRow; brief: CompanyBrief | null; variant: Resume; candidateName: string };
+type Attachment = { filename: string; contentType: string; content: Buffer };
+
+/** AI writes one email (checked by code) and stores it as "written". */
+async function writeAndStore(admin: SupabaseClient, userId: string, jobId: string, ctx: WriteCtx, c: { id: string; name: string; title: string | null; email: string | null; is_generic: boolean }) {
+  const written = await writeOutreachEmail({
+    candidate: ctx.variant, // the tailored resume: the same facts as the attached PDF
+    candidateName: ctx.candidateName,
+    job: { title: ctx.job.title, company_name: ctx.job.company_name, description: ctx.job.description ?? "" },
+    brief: ctx.brief,
+    person: { name: c.name, title: c.title, generic: c.is_generic },
+  });
+  const { data, error } = await admin
+    .from("outreach_emails")
+    .insert({
+      user_id: userId,
+      job_id: jobId,
+      decision_maker_id: c.id,
+      to_email: c.email,
+      subject: written.subject,
+      body_html: written.bodyHtml,
+      body_text: written.bodyText,
+      review_notes: written.reviewNotes,
+      status: "written",
+    })
+    .select("id, decision_maker_id, to_email, subject, body_html, body_text")
+    .single();
+  if (error) throw new Error(`Could not save email: ${error.message}`);
+  return data;
+}
+
+async function loadAttachment(admin: SupabaseClient, pdfPath: string, candidateName: string, company: string): Promise<Attachment> {
+  const { data: file, error } = await admin.storage.from("tailored-resumes").download(pdfPath);
+  if (error || !file) throw new Error(`Could not load the tailored PDF: ${error?.message ?? "missing"}`);
+  const filename = `${candidateName} - Resume - ${company}.pdf`.replace(/[\\/:*?"<>|]+/g, "").replace(/\s+/g, " ");
+  return { filename, contentType: "application/pdf", content: Buffer.from(await file.arrayBuffer()) };
+}
+
+/** Saves one written email as a Gmail draft (never sent) and records it for the cooldown. */
+async function saveDraft(
+  admin: SupabaseClient,
+  userId: string,
+  jobId: string,
+  accessToken: string,
+  attachment: Attachment,
+  companyKey: string,
+  e: { id: string; to_email: string; subject: string; body_html: string; body_text: string },
+) {
+  const d = await gmailCreateDraft(accessToken, { to: e.to_email, subject: e.subject, html: e.body_html, text: e.body_text, attachments: [attachment] });
+  await admin
+    .from("outreach_emails")
+    .update({ status: "drafted", gmail_draft_id: d.draftId, gmail_message_id: d.messageId, gmail_thread_id: d.threadId, drafted_at: new Date().toISOString() })
+    .eq("id", e.id);
+  // permanent record for the cooldown (a draft counts as "contacted", even if never sent: the safe side)
+  await admin.from("contact_log").insert({ user_id: userId, email: e.to_email.toLowerCase(), company_key: companyKey, job_id: jobId, kind: "initial" });
+}
+
+/**
+ * The "Draft email" button on a contact card: the user deliberately asks for one more draft
+ * (e.g. the jobs@ inbox the automatic run skipped because of the 3-draft limit).
+ * Same rules as the run: confirmed email only, cooldown respected, PDF attached, never sent.
+ */
+export async function draftForContact(admin: SupabaseClient, userId: string, jobId: string, contactId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { data: c } = await admin
+    .from("decision_makers")
+    .select("id, name, title, email, email_status, is_generic")
+    .eq("user_id", userId)
+    .eq("job_id", jobId)
+    .eq("id", contactId)
+    .maybeSingle();
+  if (!c) return { ok: false, error: "Contact not found." };
+  if (!c.email || !isConfirmed(c)) return { ok: false, error: "This contact has no confirmed email, so JobPilot won't draft one (we never guess)." };
+
+  const { data: run } = await admin.from("outreach_runs").select("status").eq("user_id", userId).eq("job_id", jobId).maybeSingle();
+  if (run?.status === "running" || run?.status === "queued") return { ok: false, error: "Outreach is still running for this job. Try again when it finishes." };
+
+  const { data: existing } = await admin
+    .from("outreach_emails")
+    .select("id, decision_maker_id, to_email, subject, body_html, body_text, status")
+    .eq("user_id", userId)
+    .eq("decision_maker_id", c.id)
+    .maybeSingle();
+  if (existing?.status === "drafted") return { ok: true };
+
+  if (!existing) {
+    const { days } = await personCooldown(admin, userId);
+    const last = (await recentlyContacted(admin, userId, [c.email], days)).get(c.email.toLowerCase());
+    if (last) return { ok: false, error: `You already contacted ${c.email} on ${new Date(last).toDateString()} (your ${days}-day cooldown).` };
+  }
+
+  const [{ data: job }, { data: research }, { data: variantRow }, { data: masterRow }] = await Promise.all([
+    admin.from("jobs").select("title, company_name, company_domain, description").eq("id", jobId).single(),
+    admin.from("company_research").select("brief").eq("user_id", userId).eq("job_id", jobId).maybeSingle(),
+    admin.from("resume_variants").select("variant_json, pdf_path").eq("user_id", userId).eq("job_id", jobId).maybeSingle(),
+    admin.from("resumes").select("parsed_json").eq("user_id", userId).eq("is_master", true).maybeSingle(),
+  ]);
+  if (!job || !variantRow?.pdf_path) return { ok: false, error: "The tailored resume PDF is missing. Run the AI agents first." };
+
+  try {
+    const { accessToken } = await getAccessToken(admin, userId, "gmail");
+    const brief = (research?.brief as CompanyBrief) ?? null;
+    const variant = variantRow.variant_json as Resume;
+    const candidateName = (masterRow?.parsed_json as Resume | null)?.full_name || variant.full_name;
+    const email = existing ?? (await writeAndStore(admin, userId, jobId, { job, brief, variant, candidateName }, c));
+    const attachment = await loadAttachment(admin, variantRow.pdf_path, candidateName, job.company_name);
+    const known = domainOf(brief?.website) ?? domainOf(job.company_domain);
+    const companyKey = isCompanySite(known) && known ? known : norm(job.company_name);
+    await saveDraft(admin, userId, jobId, accessToken, attachment, companyKey, { ...email, to_email: c.email });
+    return { ok: true };
+  } catch (err) {
+    console.error("[draftForContact]", jobId, err);
+    return { ok: false, error: err instanceof Error ? err.message : "Could not make the draft." };
+  }
+}
+
 export async function runOutreach(admin: SupabaseClient, userId: string, jobId: string, opts: { force?: boolean } = {}) {
   const now = () => new Date().toISOString();
   let steps: Steps = Object.fromEntries(OUTREACH_STEPS.map((s) => [s, { status: "pending" }]));
@@ -325,35 +442,14 @@ export async function runOutreach(admin: SupabaseClient, userId: string, jobId: 
     await setStep("write_emails", { status: "running", started_at: now() });
     for (const c of chosen) {
       if (done.has(c.id)) continue;
-      const written = await writeOutreachEmail({
-        candidate: variant, // the tailored resume: the same facts as the attached PDF
-        candidateName,
-        job: { title: job.title, company_name: job.company_name, description: job.description ?? "" },
-        brief,
-        person: { name: c.name, title: c.title, generic: c.is_generic },
-      });
-      const { error } = await admin.from("outreach_emails").insert({
-        user_id: userId,
-        job_id: jobId,
-        decision_maker_id: c.id,
-        to_email: c.email,
-        subject: written.subject,
-        body_html: written.bodyHtml,
-        body_text: written.bodyText,
-        review_notes: written.reviewNotes,
-        status: "written",
-      });
-      if (error) throw new Error(`Could not save email: ${error.message}`);
+      await writeAndStore(admin, userId, jobId, { job, brief, variant, candidateName }, c);
     }
     await setStep("write_emails", { status: "done", finished_at: now() });
 
     // ------------------------------------------------------------ 3. gmail_drafts
     await setStep("gmail_drafts", { status: "running", started_at: now() });
     const { accessToken } = await getAccessToken(admin, userId, "gmail");
-    const { data: file, error: dlErr } = await admin.storage.from("tailored-resumes").download(variantRow.pdf_path);
-    if (dlErr || !file) throw new Error(`Could not load the tailored PDF: ${dlErr?.message ?? "missing"}`);
-    const pdf = Buffer.from(await file.arrayBuffer());
-    const filename = `${candidateName} - Resume - ${job.company_name}.pdf`.replace(/[\\/:*?"<>|]+/g, "").replace(/\s+/g, " ");
+    const attachment = await loadAttachment(admin, variantRow.pdf_path, candidateName, job.company_name);
 
     const { data: pending } = await admin
       .from("outreach_emails")
@@ -366,19 +462,7 @@ export async function runOutreach(admin: SupabaseClient, userId: string, jobId: 
     const chosenIds = new Set(chosen.map((c) => c.id));
     for (const e of pending ?? []) {
       if (!e.to_email || !chosenIds.has(e.decision_maker_id)) continue;
-      const d = await gmailCreateDraft(accessToken, {
-        to: e.to_email,
-        subject: e.subject,
-        html: e.body_html,
-        text: e.body_text,
-        attachments: [{ filename, contentType: "application/pdf", content: pdf }],
-      });
-      await admin
-        .from("outreach_emails")
-        .update({ status: "drafted", gmail_draft_id: d.draftId, gmail_message_id: d.messageId, gmail_thread_id: d.threadId, drafted_at: now() })
-        .eq("id", e.id);
-      // permanent record for the cooldown (a draft counts as "contacted", even if never sent: the safe side)
-      await admin.from("contact_log").insert({ user_id: userId, email: e.to_email.toLowerCase(), company_key: companyKey, job_id: jobId, kind: "initial" });
+      await saveDraft(admin, userId, jobId, accessToken, attachment, companyKey, { ...e, to_email: e.to_email });
       drafted++;
     }
     summary.drafts = drafted;

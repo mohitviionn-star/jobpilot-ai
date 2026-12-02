@@ -8,6 +8,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { launchOutreach } from "@/lib/agents/launch";
+import { draftForContact } from "@/lib/agents/outreach";
 import type { ActionResult } from "@/lib/types";
 
 async function requireUser() {
@@ -23,6 +24,14 @@ export async function startOutreach(jobId: string, opts: { force?: boolean } = {
   const { user } = await requireUser();
   // checks (PDF ready, Gmail connected, daily limit, not running) + background start live in lib/agents/launch.ts
   const res = await launchOutreach(createAdminClient(), user.id, jobId, opts);
+  if (res.ok) revalidatePath(`/jobs/${jobId}`);
+  return res;
+}
+
+/** "Draft email" on one contact card: an extra draft the user asked for (waits ~20–40 s for the AI). */
+export async function draftContactEmail(jobId: string, contactId: string): Promise<ActionResult> {
+  const { user } = await requireUser();
+  const res = await draftForContact(createAdminClient(), user.id, jobId, contactId);
   if (res.ok) revalidatePath(`/jobs/${jobId}`);
   return res;
 }

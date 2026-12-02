@@ -20,7 +20,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { getOutreach, startOutreach, type ContactView, type OutreachRunView } from "@/lib/actions/outreach";
+import { draftContactEmail, getOutreach, startOutreach, type ContactView, type OutreachRunView } from "@/lib/actions/outreach";
 import { cn } from "@/lib/utils";
 
 const STEPS = [
@@ -37,9 +37,23 @@ const EMAIL_BADGE: Record<ContactView["email_status"], { label: string; cls: str
   none: { label: "No confirmed email", cls: "bg-slate-100 text-slate-600", icon: MailX },
 };
 
-function ContactCard({ c, i }: { c: ContactView; i: number }) {
+function ContactCard({ c, i, jobId, canDraft, onDrafted }: { c: ContactView; i: number; jobId: string; canDraft: boolean; onDrafted: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
+  const [drafting, setDrafting] = useState(false);
+  const [draftError, setDraftError] = useState<string | null>(null);
   const confirmed = c.email_status === "verified" || c.email_status === "published";
+  const coolingDown = !!c.email_note?.startsWith("Already contacted");
+  // a confirmed contact the automatic run skipped (3-draft limit), or whose draft never reached Gmail
+  const showDraftButton = canDraft && confirmed && !coolingDown && (!c.draft || !c.draft.gmail_message_id);
+
+  async function draft() {
+    setDrafting(true);
+    setDraftError(null);
+    const res = await draftContactEmail(jobId, c.id);
+    if (res.ok) await onDrafted();
+    else setDraftError(res.error);
+    setDrafting(false);
+  }
   const badge = EMAIL_BADGE[c.email_status];
   return (
     <motion.div
@@ -80,6 +94,16 @@ function ContactCard({ c, i }: { c: ContactView; i: number }) {
       {c.email_note && !confirmed && <p className="mt-2 text-xs text-muted">{c.email_note}</p>}
       {c.email_note?.startsWith("Already contacted") && !c.draft && (
         <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1 text-xs text-amber-800">{c.email_note}</p>
+      )}
+
+      {showDraftButton && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-line p-3">
+          <Button size="sm" variant="outline" onClick={draft} loading={drafting}>
+            <PenLine className="size-4" /> {drafting ? "Writing…" : "Draft email"}
+          </Button>
+          <p className="text-xs text-muted">{drafting ? "The AI is writing it (about 30 s), then it's saved to Gmail drafts." : "Not drafted automatically (max 3 per job). Saved as a draft, never sent."}</p>
+          {draftError && <p className="w-full text-xs text-rose-700">{draftError}</p>}
+        </div>
       )}
 
       {c.draft && (
@@ -196,7 +220,7 @@ export function OutreachPanel({ jobId, applyUrl }: { jobId: string; applyUrl: st
         {(error || run?.status === "failed") && <p className="mt-3 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error ?? run?.error}</p>}
         {run?.status === "done" && (
           <p className="mt-3 text-sm">
-            <b>{contacts.length}</b> contacts · <b>{confirmedCount}</b> confirmed emails · <b>{run.summary.drafts ?? 0}</b> Gmail drafts
+            <b>{contacts.length}</b> contacts · <b>{confirmedCount}</b> confirmed emails · <b>{contacts.filter((c) => c.draft?.gmail_message_id).length}</b> Gmail drafts
             {run.summary.hunter_calls ? <span className="text-muted"> · {run.summary.hunter_calls} Hunter lookups</span> : null}
           </p>
         )}
@@ -225,7 +249,7 @@ export function OutreachPanel({ jobId, applyUrl }: { jobId: string; applyUrl: st
 
       <div className="grid gap-4 lg:grid-cols-2" style={{ perspective: 1000 }}>
         {contacts.map((c, i) => (
-          <ContactCard key={c.id} c={c} i={i} />
+          <ContactCard key={c.id} c={c} i={i} jobId={jobId} canDraft={run?.status === "done"} onDrafted={refresh} />
         ))}
       </div>
     </div>
