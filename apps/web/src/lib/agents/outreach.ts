@@ -346,10 +346,9 @@ export async function runOutreach(admin: SupabaseClient, userId: string, jobId: 
 
       // Apollo: people at this domain (search is FREE; emails are revealed later, only for the people we pick)
       if (apollo.on && d) {
-        const [recruiters, leaders] = await Promise.all([
-          apollo.call((key) => apolloPeopleSearch(key, d, { titles: ["recruiter", "talent acquisition", "head of talent", "hr manager", "people partner", "hiring manager"] }, 15)),
-          apollo.call((key) => apolloPeopleSearch(key, d, { seniorities: ["owner", "founder", "c_suite", "vp", "head", "director", "manager"] }, 25)),
-        ]);
+        // one after the other: if the first fails (bad key, limit), the second is skipped instead of failing twice
+        const recruiters = await apollo.call((key) => apolloPeopleSearch(key, d, { titles: ["recruiter", "talent acquisition", "head of talent", "hr manager", "people partner", "hiring manager"] }, 15));
+        const leaders = await apollo.call((key) => apolloPeopleSearch(key, d, { seniorities: ["owner", "founder", "c_suite", "vp", "head", "director", "manager"] }, 25));
         const found = [...(recruiters ?? []), ...(leaders ?? [])].filter((p, i, all) => p.has_email && all.findIndex((x) => x.id === p.id) === i);
         summary.apollo_people = found.length;
         for (const a of found) {
@@ -404,7 +403,7 @@ export async function runOutreach(admin: SupabaseClient, userId: string, jobId: 
           if (isConfirmed(p)) continue;
           if (!p.email) {
             const parts = p.name.split(/\s+/);
-            if (parts.length < 2) continue;
+            if (parts.length < 2 || p.name.includes("*")) continue; // need a full name (Apollo hides surnames until revealed)
             const found = await hunterCall((key) => hunterFindEmail(key, d, parts[0], parts[parts.length - 1]));
             if (!found) {
               if (hunter.on) p.email_note = "Hunter has no email for this person";
