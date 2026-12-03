@@ -45,6 +45,8 @@ export interface MatchView {
   gaps: string[];
   status: JobMatchStatus;
   matched_at: string;
+  /** when JobPilot first found this job for you (never changes) */
+  found_at: string;
   applied_at: string | null;
   /** false = passed your filters, but the AI hasn't read it yet (score is unknown) */
   ai_scored: boolean;
@@ -123,7 +125,8 @@ function ScoreRing({ score, size = 64 }: { score: number; size?: number }) {
 
 function timeAgo(iso: string | null) {
   if (!iso) return null;
-  const d = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
+  // calendar days in the user's timezone (found at 11 pm yesterday = "yesterday", not "today")
+  const d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 86_400_000);
   if (d <= 0) return "today";
   if (d === 1) return "yesterday";
   if (d < 30) return `${d} days ago`;
@@ -170,6 +173,7 @@ function JobCard({
   const salary = formatSalary(j);
   const isClient = useIsClient();
   const posted = isClient ? timeAgo(j.posted_at) : null; // time-relative text only in the browser
+  const found = isClient ? timeAgo(match.found_at) : null;
   const tone = scoreTone(match.score);
 
   return (
@@ -243,7 +247,12 @@ function JobCard({
         )}
         {posted && (
           <Badge tone="slate">
-            <Clock className="size-3" /> {posted}
+            <Clock className="size-3" /> Posted {posted}
+          </Badge>
+        )}
+        {found && (
+          <Badge tone={found === "today" ? "brand" : "slate"} className={found === "today" ? "ring-brand-300" : undefined}>
+            <Sparkles className="size-3" /> Found {found}
           </Badge>
         )}
       </div>

@@ -18,7 +18,7 @@ export interface JobFilterState {
   source: string; // "all" or a publisher label
   minScore: number;
   query: string;
-  sort: "score" | "newest";
+  sort: "score" | "newest" | "found";
 }
 
 export const DEFAULT_FILTERS: JobFilterState = { mode: "all", country: "all", source: "all", minScore: 0, query: "", sort: "score" };
@@ -65,9 +65,13 @@ export function applyJobFilters(list: MatchView[], f: JobFilterState, skip?: key
     if (q && !`${m.job.title} ${m.job.company_name} ${m.job.location ?? ""}`.toLowerCase().includes(q)) return false;
     return true;
   });
+  const day = (iso: string) => new Date(iso).setHours(0, 0, 0, 0); // calendar day in the user's own timezone
   return f.sort === "newest"
     ? out.sort((a, b) => new Date(b.job.posted_at ?? 0).getTime() - new Date(a.job.posted_at ?? 0).getTime())
-    : // AI-scored first (best score first), then the not-yet-scored ones by keyword fit
+    : f.sort === "found"
+      ? // newest finds first; within the same day, best match first
+        out.sort((a, b) => day(b.found_at) - day(a.found_at) || Number(b.ai_scored) - Number(a.ai_scored) || b.score - a.score)
+      : // AI-scored first (best score first), then the not-yet-scored ones by keyword fit
       out.sort((a, b) => Number(b.ai_scored) - Number(a.ai_scored) || b.score - a.score || b.keyword_score - a.keyword_score);
 }
 
@@ -158,7 +162,8 @@ export function JobFilterBar({
         </Select>
         <Select aria-label="Sort" value={filters.sort} onChange={(e) => set("sort", e.target.value as JobFilterState["sort"])}>
           <option value="score">Best match first</option>
-          <option value="newest">Newest first</option>
+          <option value="found">Recently found first</option>
+          <option value="newest">Newest posted first</option>
         </Select>
         <div className="relative">
           <Search className="absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-slate-400" />

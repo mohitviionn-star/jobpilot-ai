@@ -8,7 +8,7 @@ import { listLinkedInSearches } from "@/lib/actions/linkedin-searches";
 
 export const metadata: Metadata = { title: "Jobs" };
 
-const MATCH_SELECT = `job_id, score, verdict, reasons, gaps, status, matched_at, applied_at, ai_scored, keyword_score,
+const MATCH_SELECT = `job_id, score, verdict, reasons, gaps, status, matched_at, found_at, applied_at, ai_scored, keyword_score,
   job:jobs ( id, source, title, company_name, company_logo, location, country, work_mode, employment_type,
              salary_min, salary_max, salary_currency, description, apply_url, publisher, posted_at )`;
 
