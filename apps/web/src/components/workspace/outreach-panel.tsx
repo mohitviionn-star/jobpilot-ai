@@ -24,13 +24,13 @@ import { draftContactEmail, getOutreach, startOutreach, type ContactView, type O
 import { cn } from "@/lib/utils";
 
 const STEPS = [
-  { id: "find_people", label: "Finding the right people", icon: Users, hint: "posting → company site → Hunter" },
+  { id: "find_people", label: "Finding the right people", icon: Users, hint: "posting → company site → Apollo / Hunter" },
   { id: "write_emails", label: "Writing personal emails", icon: PenLine, hint: "only for confirmed emails" },
   { id: "gmail_drafts", label: "Saving Gmail drafts", icon: Mail, hint: "PDF attached, never sent" },
 ] as const;
 
 const EMAIL_BADGE: Record<ContactView["email_status"], { label: string; cls: string; icon: typeof Check }> = {
-  verified: { label: "Verified by Hunter", cls: "bg-emerald-50 text-emerald-700", icon: BadgeCheck },
+  verified: { label: "Verified", cls: "bg-emerald-50 text-emerald-700", icon: BadgeCheck },
   published: { label: "Published by the company", cls: "bg-emerald-50 text-emerald-700", icon: ShieldCheck },
   likely: { label: "Can't be confirmed", cls: "bg-amber-50 text-amber-800", icon: MailX },
   unverified: { label: "Not verified", cls: "bg-slate-100 text-slate-600", icon: MailX },
@@ -77,7 +77,7 @@ function ContactCard({ c, i, jobId, canDraft, onDrafted }: { c: ContactView; i: 
 
       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
         <span className={cn("inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold", badge.cls)}>
-          <badge.icon className="size-3.5" /> {badge.label}
+          <badge.icon className="size-3.5" /> {c.email_status === "verified" && c.email_note?.startsWith("Verified by") ? c.email_note : badge.label}
         </span>
         {c.email && confirmed && <span className="font-mono text-ink">{c.email}</span>}
         {c.evidence_url && (
@@ -184,7 +184,7 @@ export function OutreachPanel({ jobId, applyUrl }: { jobId: string; applyUrl: st
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="font-bold">Outreach agents</p>
-            <p className="text-xs text-muted">Drafts are only made for emails the company published or Hunter verified. Nothing is guessed, nothing is sent.</p>
+            <p className="text-xs text-muted">Drafts are only made for emails the company published or Apollo / Hunter verified. Nothing is guessed, nothing is sent.</p>
           </div>
           {!run ? (
             <Button onClick={() => start(false)} loading={starting} className="bg-gradient-to-r from-brand-600 to-violet-600">
@@ -221,6 +221,7 @@ export function OutreachPanel({ jobId, applyUrl }: { jobId: string; applyUrl: st
         {run?.status === "done" && (
           <p className="mt-3 text-sm">
             <b>{contacts.length}</b> contacts · <b>{confirmedCount}</b> confirmed emails · <b>{contacts.filter((c) => c.draft?.gmail_message_id).length}</b> Gmail drafts
+            {run.summary.apollo_calls ? <span className="text-muted"> · {run.summary.apollo_calls} Apollo lookups</span> : null}
             {run.summary.hunter_calls ? <span className="text-muted"> · {run.summary.hunter_calls} Hunter lookups</span> : null}
           </p>
         )}

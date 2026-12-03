@@ -1,6 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  apolloPeopleSearch,
+  apolloRevealEmails,
   ConnectorError,
   getAccessToken,
   gmailCreateDraft,
@@ -17,7 +19,7 @@ import { writeOutreachEmail } from "./email-writer";
 
 /**
  * Outreach agents for ONE job (after Phase 4 produced the brief + tailored PDF):
- *   1. find_people   evidence-based contacts (posting → company site → Hunter-verified), AI picks the best 3
+ *   1. find_people   evidence-based contacts (posting → company site → Apollo / Hunter verified), AI picks the best 3
  *   2. write_emails  one personal email per CONFIRMED contact, reviewed by code
  *   3. gmail_drafts  saved as Gmail drafts with the tailored PDF attached (never sent)
  * Contacts without a confirmed email are shown, but never get a draft.
@@ -217,38 +219,53 @@ export async function runOutreach(admin: SupabaseClient, userId: string, jobId: 
       await admin.from("decision_makers").delete().eq("user_id", userId).eq("job_id", jobId);
     }
 
-    // ---- Hunter is OPTIONAL: if it fails in any way we switch it off for this run and carry on ----
+    // ---- Hunter and Apollo are OPTIONAL: if one fails in any way we switch it off for this run and carry on ----
     // (job-posting + company-site emails still work; the Connectors card shows what happened)
-    const hunter = await loadCredentials<ApiKeyCredentials>(admin, userId, "hunter").catch(() => null);
-    let hunterKey: string | null = null;
-    if (hunter && (hunter.status === "expired" || hunter.status === "revoked")) note("Hunter needs reconnecting (Connectors page), so it was skipped this time.");
-    else if (hunter) hunterKey = hunter.credentials.api_key;
-    let hunterWorked = false;
-    const hunterFailed = async (err: unknown) => {
-      hunterKey = null; // no more Hunter calls in this run
-      const msg = err instanceof Error ? err.message : "unknown error";
-      if (err instanceof ConnectorError && err.needsReconnect) {
-        await markConnection(admin, userId, "hunter", "expired", msg).catch(() => undefined);
-        note("Hunter key no longer works, so it's marked “Reconnect needed” on Connectors. Continued without Hunter.");
-      } else if (err instanceof ConnectorError && /limit|credits/i.test(msg)) {
-        await markConnection(admin, userId, "hunter", "error", msg).catch(() => undefined);
-        note(`${msg} Continued without Hunter.`);
-      } else {
-        note(`Hunter was unavailable (${msg}). Continued without it.`);
-      }
+    const optionalProvider = async (provider: "hunter" | "apollo", label: string, counter: "hunter_calls" | "apollo_calls") => {
+      const loaded = await loadCredentials<ApiKeyCredentials>(admin, userId, provider).catch(() => null);
+      let key: string | null = null;
+      if (loaded && (loaded.status === "expired" || loaded.status === "revoked")) note(`${label} needs reconnecting (Connectors page), so it was skipped this time.`);
+      else if (loaded) key = loaded.credentials.api_key;
+      let worked = false;
+      const failed = async (err: unknown) => {
+        key = null; // no more calls to this provider in this run
+        const msg = err instanceof Error ? err.message : "unknown error";
+        if (err instanceof ConnectorError && err.needsReconnect) {
+          await markConnection(admin, userId, provider, "expired", msg).catch(() => undefined);
+          note(`${msg} It's marked “Reconnect needed” on Connectors. Continued without ${label}.`);
+        } else if (err instanceof ConnectorError && /limit|credits/i.test(msg)) {
+          await markConnection(admin, userId, provider, "error", msg).catch(() => undefined);
+          note(`${msg} Continued without ${label}.`);
+        } else {
+          note(`${label} was unavailable (${msg}). Continued without it.`);
+        }
+      };
+      return {
+        connected: !!loaded,
+        get on() {
+          return !!key;
+        },
+        call: async <T,>(fn: (key: string) => Promise<T>): Promise<T | null> => {
+          if (!key) return null;
+          try {
+            summary[counter] = ((summary[counter] as number) ?? 0) + 1;
+            const r = await fn(key);
+            worked = true;
+            return r;
+          } catch (err) {
+            await failed(err);
+            return null;
+          }
+        },
+        /** worked again after an earlier credits/error problem: show it as healthy on the card */
+        settle: async () => {
+          if (worked && loaded?.status === "error") await markConnection(admin, userId, provider, "connected", null).catch(() => undefined);
+        },
+      };
     };
-    const hunterCall = async <T,>(fn: (key: string) => Promise<T>): Promise<T | null> => {
-      if (!hunterKey) return null;
-      try {
-        summary.hunter_calls = (summary.hunter_calls as number) + 1;
-        const r = await fn(hunterKey);
-        hunterWorked = true;
-        return r;
-      } catch (err) {
-        await hunterFailed(err);
-        return null;
-      }
-    };
+    const hunter = await optionalProvider("hunter", "Hunter", "hunter_calls");
+    const apollo = await optionalProvider("apollo", "Apollo", "apollo_calls");
+    const hunterCall = hunter.call;
 
     // ------------------------------------------------------------ 1. find_people
     const { count: existingContacts } = await admin.from("decision_makers").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("job_id", jobId);
@@ -286,7 +303,7 @@ export async function runOutreach(admin: SupabaseClient, userId: string, jobId: 
           // remember it, so the brief (and future runs) know it too
           if (brief) await admin.from("company_research").update({ brief: { ...brief, website: `https://${found}` } }).eq("user_id", userId).eq("job_id", jobId);
         } else {
-          note("Couldn't identify the company's own website, so Hunter and company-site checks were skipped.");
+          note("Couldn't identify the company's own website, so Apollo, Hunter and company-site checks were skipped.");
         }
       }
       if (!web.people.length) note("Web research found no named people at this company.");
@@ -312,7 +329,7 @@ export async function runOutreach(admin: SupabaseClient, userId: string, jobId: 
 
       // Hunter: people listed publicly for this domain (1 credit), with Hunter's own verification status
       const d = domain;
-      if (hunterKey && d) {
+      if (hunter.on && d) {
         for (const h of (await hunterCall((key) => hunterDomainSearch(key, d))) ?? []) {
           const name = [h.first_name, h.last_name].filter(Boolean).join(" ");
           const status = h.status === "valid" ? "verified" : "unverified";
@@ -325,22 +342,72 @@ export async function runOutreach(admin: SupabaseClient, userId: string, jobId: 
             named.push({ source: "hunter", name, title: h.position, linkedin_url: h.linkedin, evidence_url: h.source_url, email: h.email, email_status: status, email_note: status === "verified" ? "Verified by Hunter" : "Found by Hunter, not yet verified", is_generic: false });
           }
         }
-      } else if (!hunter) note("Hunter not connected: named people can only be emailed if their address is published.");
+      }
+
+      // Apollo: people at this domain (search is FREE; emails are revealed later, only for the people we pick)
+      if (apollo.on && d) {
+        const [recruiters, leaders] = await Promise.all([
+          apollo.call((key) => apolloPeopleSearch(key, d, { titles: ["recruiter", "talent acquisition", "head of talent", "hr manager", "people partner", "hiring manager"] }, 15)),
+          apollo.call((key) => apolloPeopleSearch(key, d, { seniorities: ["owner", "founder", "c_suite", "vp", "head", "director", "manager"] }, 25)),
+        ]);
+        const found = [...(recruiters ?? []), ...(leaders ?? [])].filter((p, i, all) => p.has_email && all.findIndex((x) => x.id === p.id) === i);
+        summary.apollo_people = found.length;
+        for (const a of found) {
+          // same person already known? (search hides most of the surname: "Priya S***")
+          const initial = a.last_name?.[0]?.toLowerCase();
+          const existing = named.find((p) => {
+            const [first, ...rest] = norm(p.name).split(" ");
+            return first === norm(a.first_name) && (!initial || rest.at(-1)?.[0] === initial);
+          });
+          if (existing) {
+            existing.apollo_id ??= a.id;
+            existing.title ??= a.title;
+          } else {
+            const name = [a.first_name, a.last_name].filter(Boolean).join(" ");
+            named.push({ source: "apollo", apollo_id: a.id, name, title: a.title, linkedin_url: null, evidence_url: null, email: null, email_status: "none", email_note: null, is_generic: false });
+          }
+        }
+      }
+      if (!hunter.connected && !apollo.connected) note("Hunter and Apollo not connected: named people can only be emailed if their address is published.");
 
       // AI picks the best 3 named people for THIS role
       const top = named.length ? await rankPeople(named, job, brief, 3) : [];
 
-      // Confirm the picked people's emails with Hunter (find, then verify). Never guess.
+      // Apollo: reveal the picked people's WORK emails in one call (1 credit each). Only "verified" counts.
+      const toReveal = top.filter((p) => p.apollo_id && !isConfirmed(p));
+      if (apollo.on && toReveal.length) {
+        const revealed = (await apollo.call((key) => apolloRevealEmails(key, toReveal.map((p) => p.apollo_id!)))) ?? [];
+        for (const p of toReveal) {
+          const r = revealed.find((x) => x.id === p.apollo_id);
+          if (!r) continue;
+          if (r.name && p.source === "apollo") p.name = r.name; // full surname comes with the reveal
+          p.title ??= r.title;
+          p.linkedin_url ??= r.linkedin_url;
+          if (!r.email) {
+            p.email_note = "Apollo has no work email for this person";
+            continue;
+          }
+          if (d && !r.email.endsWith(`@${d}`) && !r.email.split("@")[1]?.endsWith(`.${d}`)) {
+            p.email_note = `Apollo's email (${r.email}) isn't on ${d}. No draft.`;
+            continue;
+          }
+          p.email = r.email;
+          if (r.email_status === "verified") Object.assign(p, { email_status: "verified", email_note: "Verified by Apollo" });
+          else Object.assign(p, { email_status: "unverified", email_note: `Apollo: ${r.email_status ?? "unknown"} (not verified)` });
+        }
+      }
+
+      // Confirm the remaining picked people's emails with Hunter (find, then verify). Never guess.
       if (d) {
         for (const p of top) {
-          if (!hunterKey) break; // not connected, or switched off after a failure
+          if (!hunter.on) break; // not connected, or switched off after a failure
           if (isConfirmed(p)) continue;
           if (!p.email) {
             const parts = p.name.split(/\s+/);
             if (parts.length < 2) continue;
             const found = await hunterCall((key) => hunterFindEmail(key, d, parts[0], parts[parts.length - 1]));
             if (!found) {
-              if (hunterKey) p.email_note = "Hunter has no email for this person";
+              if (hunter.on) p.email_note = "Hunter has no email for this person";
               continue;
             }
             p.email = found.email;
@@ -357,8 +424,9 @@ export async function runOutreach(admin: SupabaseClient, userId: string, jobId: 
           else Object.assign(p, { email_status: "unverified", email_note: status ? `Hunter could not verify (${status}). No draft.` : "Not verified (Hunter unavailable). No draft." });
         }
       }
-      // Hunter worked again after an earlier credits/error problem: show it as healthy on the card
-      if (hunterWorked && hunter?.status === "error") await markConnection(admin, userId, "hunter", "connected", null).catch(() => undefined);
+      // worked again after an earlier credits/error problem: show it as healthy on the card
+      await hunter.settle();
+      await apollo.settle();
 
       const genericConfirmed = generic.filter((g, i, all) => all.findIndex((x) => x.email === g.email) === i).slice(0, 2);
       const rows = [

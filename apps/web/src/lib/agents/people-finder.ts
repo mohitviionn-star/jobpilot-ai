@@ -10,14 +10,16 @@ import { anthropic, CLAUDE_MODEL } from "@/lib/ai/anthropic";
  * Evidence ladder: an email can be used for a draft only if
  *   1. it is printed in the job posting itself, or
  *   2. it is printed on the company's own website (our code re-opens the page and checks), or
- *   3. Hunter's verifier says the mailbox is "valid".
+ *   3. Apollo marks the revealed work email "verified", or Hunter's verifier says the mailbox is "valid".
  * Nothing is ever guessed from a name + pattern.
  */
 
 export type EmailStatus = "verified" | "published" | "likely" | "unverified" | "none";
 
 export interface PersonCandidate {
-  source: "web_research" | "company_contact" | "job_posting" | "hunter";
+  source: "web_research" | "company_contact" | "job_posting" | "hunter" | "apollo";
+  /** Apollo person id: its work email can be revealed (1 Apollo credit) if this person is picked */
+  apollo_id?: string | null;
   name: string;
   title: string | null;
   linkedin_url: string | null;
@@ -141,7 +143,7 @@ export async function findPeopleOnWeb(input: { company: string; domain: string |
 export async function rankPeople<T extends PersonCandidate>(candidates: T[], job: { title: string; company_name: string }, brief: CompanyBrief | null, max = 3) {
   if (candidates.length <= 1) return candidates.map((c, i) => ({ ...c, rank: i + 1, reasoning: "Only contact found" }));
   const list = candidates
-    .map((c, i) => `C${i + 1}: ${c.name} | ${c.title ?? "title unknown"} | email: ${isConfirmed(c) ? "confirmed" : c.email ? "unconfirmed" : "none"} | source: ${c.source}`)
+    .map((c, i) => `C${i + 1}: ${c.name} | ${c.title ?? "title unknown"} | email: ${isConfirmed(c) ? "confirmed" : c.email ? "unconfirmed" : c.apollo_id ? "can be looked up" : "none"} | source: ${c.source}`)
     .join("\n");
   const res = await anthropic.messages.parse({
     model: CLAUDE_MODEL,

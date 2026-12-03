@@ -41,7 +41,7 @@ export interface OutreachRunView {
   steps: Record<string, { status: string; error?: string }>;
   current_step: string | null;
   error: string | null;
-  summary: { contacts?: number; confirmed?: number; drafts?: number; hunter_calls?: number; notes?: string[] };
+  summary: { contacts?: number; confirmed?: number; drafts?: number; hunter_calls?: number; apollo_calls?: number; notes?: string[] };
   updated_at: string;
 }
 

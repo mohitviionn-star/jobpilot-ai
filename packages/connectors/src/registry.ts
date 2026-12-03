@@ -36,8 +36,8 @@ export const CONNECTORS: ConnectorDefinition[] = [
     name: "Apollo.io",
     tagline: "Find hiring decision makers and their verified emails",
     kind: "api_key",
-    permissions: ["Search people at target companies", "Reveal emails (uses your Apollo credits)"],
-    usedIn: "Phase 5: needs a paid Apollo plan for people search (optional)",
+    permissions: ["Search people at target companies (free, no credits)", "Reveal work emails of the people picked for a job (about 1 credit each, max 3 per job)"],
+    usedIn: "Phase 5: only emails Apollo marks “verified” get a draft",
     docsUrl: "https://app.apollo.io/#/settings/integrations/api",
   },
   {
