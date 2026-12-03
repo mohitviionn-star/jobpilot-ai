@@ -17,8 +17,15 @@ export async function apolloVerifyKey(apiKey: string): Promise<AccountInfo> {
   const key = apiKey.trim();
   if (key.length < 10) throw new ConnectorError("That doesn't look like an Apollo API key.");
 
-  const res = await fetch(`${BASE}/auth/health`, { headers: headers(key) });
-  if (res.status === 401 || res.status === 403) throw new ConnectorError("Apollo rejected this API key. Check it and try again.", true);
+  let res = await fetch(`${BASE}/auth/health`, { headers: headers(key), signal: AbortSignal.timeout(30_000) });
+  // A scoped key (only People Search + Bulk Enrichment ticked) may not be allowed to call /auth/health.
+  // Check it with the endpoint JobPilot actually uses instead: a 1-result people search (free, 0 credits).
+  if (res.status === 403) {
+    const q = new URLSearchParams({ "q_organization_domains_list[]": "apollo.io", page: "1", per_page: "1" });
+    res = await fetch(`${BASE}/mixed_people/api_search?${q}`, { method: "POST", headers: headers(key), signal: AbortSignal.timeout(30_000) });
+    if (res.status === 403) throw new ConnectorError("This Apollo key can't use People Search. Create a key with People Search + Bulk People Enrichment ticked.", true);
+  }
+  if (res.status === 401) throw new ConnectorError("Apollo rejected this API key. Check it and try again.", true);
   if (res.status === 429) throw new ConnectorError("Apollo rate limit hit. Wait a minute and try again.");
   if (!res.ok) throw new ConnectorError(`Apollo error (${res.status}). Try again shortly.`);
 
