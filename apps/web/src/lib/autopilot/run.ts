@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { AUTOPILOT_DEFAULTS, type AutopilotJob, type AutopilotSettings } from "@jobpilot/shared";
-import { runJobSearch, SearchError } from "@/lib/jobs/run-search";
+import { runJobSearch, scoreUnscoredMatches, SearchError } from "@/lib/jobs/run-search";
 import { runPipeline } from "@/lib/agents/pipeline";
 import { norm, runOutreach } from "@/lib/agents/outreach";
 import { domainOf } from "@/lib/agents/people-finder";
@@ -57,6 +57,16 @@ export async function runAutopilot(admin: SupabaseClient, userId: string, runId:
         notes.push(`Search skipped: ${err instanceof SearchError ? err.message : "the job search failed"}. Used your existing matches.`);
         if (!(err instanceof SearchError)) console.error("[autopilot] search", userId, err);
       }
+    }
+
+    // ------------------------------------------------------------ 1b. score the backlog
+    // Searches keep more jobs than the AI scores at once ("not AI-scored yet"). Read one batch of those
+    // (best keyword matches first) so a strong job hiding there can still be picked today.
+    try {
+      const r = await scoreUnscoredMatches(admin, userId);
+      if (r.scored) summary.backlog_scored = r.scored;
+    } catch (err) {
+      if (!(err instanceof SearchError)) console.error("[autopilot] backlog scoring", userId, err);
     }
 
     // ------------------------------------------------------------ 2. pick
@@ -116,6 +126,8 @@ export async function runAutopilot(admin: SupabaseClient, userId: string, runId:
     jobs = picked;
     summary.picked = picked.length;
     if (skippedCooldown) notes.push(`${skippedCooldown} good match(es) skipped: company contacted in the last ${settings.company_cooldown_days} days.`);
+    if (picked.length && picked.length < settings.daily_count)
+      notes.push(`Only ${picked.length} match${picked.length > 1 ? "es" : ""} scored ${settings.min_score}+ that you haven't worked on yet. Lower the minimum score to get more each day.`);
     if (!picked.length) notes.push(`No new matches scored ${settings.min_score}+ today. Lower the minimum score or add more target roles to widen the search.`);
 
     const outreachOn = settings.run_outreach && gmail?.status === "connected";
