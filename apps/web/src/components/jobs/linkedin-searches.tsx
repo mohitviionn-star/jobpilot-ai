@@ -2,14 +2,20 @@
 
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertTriangle, ChevronDown, ExternalLink, Link2, Pause, Play, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, ExternalLink, Link2, Pause, Play, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import type { LinkedInWorkMode } from "@jobpilot/jobs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { LocalTime } from "@/components/ui/local-time";
-import { addLinkedInSearch, deleteLinkedInSearch, setLinkedInSearchEnabled, type LinkedInSearchView } from "@/lib/actions/linkedin-searches";
+import { addLinkedInSearch, deleteLinkedInSearch, setLinkedInSearchEnabled, updateLinkedInSearch, type LinkedInSearchView } from "@/lib/actions/linkedin-searches";
 import { cn } from "@/lib/utils";
 
 const MAX = 3;
+const MODES: { id: LinkedInWorkMode; label: string }[] = [
+  { id: "remote", label: "Remote" },
+  { id: "hybrid", label: "Hybrid" },
+  { id: "onsite", label: "On-site" },
+];
 
 /**
  * "Paste your LinkedIn search once": we read the filters from the URL and run the same
@@ -21,6 +27,7 @@ export function LinkedInSearches({ initial }: { initial: LinkedInSearchView[] })
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ id: string; workModes: LinkedInWorkMode[]; location: string } | null>(null);
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
@@ -39,6 +46,22 @@ export function LinkedInSearches({ initial }: { initial: LinkedInSearchView[] })
     setBusy(null);
     if (!res.ok) return setError(res.error);
     setItems((xs) => xs.map((x) => (x.id === s.id ? { ...x, enabled: !s.enabled } : x)));
+  }
+
+  function startEdit(s: LinkedInSearchView) {
+    setError(null);
+    setEditing({ id: s.id, workModes: s.filters.workModes, location: s.filters.location ?? "" });
+  }
+
+  async function saveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editing) return;
+    setBusy(editing.id);
+    const res = await updateLinkedInSearch(editing.id, { workModes: editing.workModes, location: editing.location || null });
+    setBusy(null);
+    if (!res.ok || !res.data) return setError(res.ok ? "Couldn't save it." : res.error);
+    setItems((xs) => xs.map((x) => (x.id === res.data!.id ? res.data! : x)));
+    setEditing(null);
   }
 
   async function remove(s: LinkedInSearchView) {
@@ -97,12 +120,56 @@ export function LinkedInSearches({ initial }: { initial: LinkedInSearchView[] })
                       <a href={s.url} target="_blank" rel="noopener noreferrer" title="Open on LinkedIn" className="rounded-lg p-2 text-sky-700 hover:bg-sky-50">
                         <ExternalLink className="size-4" />
                       </a>
+                      <Button size="sm" variant="ghost" onClick={() => (editing?.id === s.id ? setEditing(null) : startEdit(s))} title="Edit work mode and location">
+                        <SlidersHorizontal className="size-4" />
+                      </Button>
                       <Button size="sm" variant="ghost" onClick={() => toggle(s)} loading={busy === s.id} title={s.enabled ? "Pause" : "Resume"}>
                         {s.enabled ? <Pause className="size-4" /> : <Play className="size-4" />}
                       </Button>
                       <Button size="sm" variant="ghost" onClick={() => remove(s)} disabled={busy === s.id} title="Delete">
                         <Trash2 className="size-4 text-rose-500" />
                       </Button>
+                      {editing?.id === s.id && (
+                        <form onSubmit={saveEdit} className="mt-1 w-full space-y-3 border-t border-line pt-3">
+                          <p className="text-xs text-muted">
+                            LinkedIn&apos;s AI search often leaves these out of the link. Set them here (nothing ticked = any work mode).
+                          </p>
+                          <div className="flex flex-wrap items-center gap-4 text-sm">
+                            <span className="font-semibold">Work mode</span>
+                            {MODES.map((m) => (
+                              <label key={m.id} className="flex cursor-pointer items-center gap-1.5">
+                                <input
+                                  type="checkbox"
+                                  className="size-4 accent-sky-600"
+                                  checked={editing.workModes.includes(m.id)}
+                                  onChange={(e) =>
+                                    setEditing({ ...editing, workModes: e.target.checked ? [...editing.workModes, m.id] : editing.workModes.filter((x) => x !== m.id) })
+                                  }
+                                />
+                                {m.label}
+                              </label>
+                            ))}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-semibold">Location</span>
+                            <Input
+                              value={editing.location}
+                              onChange={(e) => setEditing({ ...editing, location: e.target.value })}
+                              placeholder="e.g. India or Indore (empty = anywhere)"
+                              className="min-w-56 flex-1"
+                              maxLength={100}
+                            />
+                          </div>
+                          <div className="flex gap-2">
+                            <Button type="submit" size="sm" loading={busy === s.id}>
+                              Save changes
+                            </Button>
+                            <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(null)}>
+                              Cancel
+                            </Button>
+                          </div>
+                        </form>
+                      )}
                     </li>
                   ))}
                 </ul>

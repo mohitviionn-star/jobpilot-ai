@@ -6,7 +6,15 @@
  * through JSearch with every job search / Autopilot run, at most once a day per URL.
  */
 import { revalidatePath } from "next/cache";
-import { describeLinkedInFilters, jsearchConfigured, LinkedInUrlError, parseLinkedInSearchUrl, type LinkedInFilters } from "@jobpilot/jobs";
+import {
+  describeLinkedInFilters,
+  editLinkedInFilters,
+  jsearchConfigured,
+  LinkedInUrlError,
+  parseLinkedInSearchUrl,
+  type LinkedInFilters,
+  type LinkedInWorkMode,
+} from "@jobpilot/jobs";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ActionResult } from "@/lib/types";
@@ -72,6 +80,28 @@ export async function setLinkedInSearchEnabled(id: string, enabled: boolean): Pr
   if (error) return { ok: false, error: "Couldn't update it. Please try again." };
   revalidatePath("/jobs");
   return { ok: true };
+}
+
+/**
+ * Fix a saved search's work mode / location by hand (LinkedIn's AI search often leaves them out of the URL).
+ * It runs again with the next search instead of waiting for its daily slot.
+ */
+export async function updateLinkedInSearch(id: string, edit: { workModes: LinkedInWorkMode[]; location: string | null }): Promise<ActionResult<LinkedInSearchView>> {
+  const { user } = await requireUser();
+  const admin = createAdminClient();
+  const { data: row } = await admin.from("linkedin_searches").select("filters").eq("id", id).eq("user_id", user.id).maybeSingle();
+  if (!row) return { ok: false, error: "That search no longer exists." };
+  const filters = editLinkedInFilters(row.filters as LinkedInFilters, edit);
+  const { data, error } = await admin
+    .from("linkedin_searches")
+    .update({ filters, label: describeLinkedInFilters(filters), last_run_at: null, last_error: null })
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .select("id, url, label, filters, enabled, last_run_at, last_found, last_error")
+    .single();
+  if (error) return { ok: false, error: "Couldn't save the change. Please try again." };
+  revalidatePath("/jobs");
+  return { ok: true, data: data as LinkedInSearchView };
 }
 
 export async function deleteLinkedInSearch(id: string): Promise<ActionResult> {

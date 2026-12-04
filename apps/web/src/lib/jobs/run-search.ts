@@ -26,6 +26,7 @@ import type { PreferencesRow, ProfileRow, ResumeRow } from "@/lib/types";
 const MAX_AI_SCORED = 24; // per search: keeps it fast and cheap
 const RESCORE_AFTER_DAYS = 7;
 const LINKEDIN_EVERY_MS = 20 * 60 * 60 * 1000; // each saved LinkedIn search runs at most ~once a day
+const LINKEDIN_LOW_QUOTA = 40; // below this many JSearch requests left this month, saved searches fetch 1 page instead of 2
 const LINKEDIN_AI_SLOTS = 10; // of the 24 AI places, up to 10 go to jobs from saved LinkedIn searches
 
 export type SearchEvent =
@@ -213,6 +214,9 @@ export async function runJobSearch(admin: SupabaseClient, userId: string, send: 
 
     // ---- saved LinkedIn searches (same filters as the user's LinkedIn URL, run through JSearch) ----
     const liHashes = new Set<string>();
+    // 2 pages (~20 jobs) per saved search, but only 1 when the shared JSearch monthly quota runs low
+    const jsRemaining = quota.jsearch.remaining;
+    const liPages = jsRemaining == null || jsRemaining >= LINKEDIN_LOW_QUOTA ? 2 : 1;
     const runLinkedIn = async (s: { id: string; label: string; filters: LinkedInFilters }) => {
       const f = s.filters;
       try {
@@ -222,6 +226,7 @@ export async function runJobSearch(admin: SupabaseClient, userId: string, send: 
             datePosted: f.datePosted,
             employmentTypes: f.jsearch.employmentTypes,
             jobRequirements: f.jsearch.jobRequirements,
+            numPages: liPages,
           })
         ).filter((j) => !f.workModes.length || j.workMode === "unknown" || f.workModes.includes(j.workMode as "remote" | "hybrid" | "onsite"));
         jobs.forEach((j) => liHashes.add(dedupeHash(j.companyName, j.title, j.location)));

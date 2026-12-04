@@ -107,6 +107,21 @@ export function parseLinkedInSearchUrl(raw: string): LinkedInFilters {
   };
 }
 
+/**
+ * The user's own corrections to a saved search (LinkedIn's newer AI search often leaves
+ * Remote / location out of the URL, so they can be set by hand).
+ */
+export function editLinkedInFilters(f: LinkedInFilters, edit: { workModes: LinkedInWorkMode[]; location: string | null }): LinkedInFilters {
+  const allowed: LinkedInWorkMode[] = ["remote", "hybrid", "onsite"];
+  const location = edit.location?.trim().slice(0, 100) || null;
+  return {
+    ...f,
+    workModes: [...new Set(edit.workModes.filter((m) => allowed.includes(m)))],
+    location,
+    country: countryFrom(location),
+  };
+}
+
 /** A short human summary, e.g. "Frontend Developer · India · Remote, Hybrid · last 24h · Mid-Senior level". */
 export function describeLinkedInFilters(f: LinkedInFilters) {
   const when = { today: "last 24h", "3days": "last 3 days", week: "last week", month: "last month", all: "any time" }[f.datePosted];

@@ -85,11 +85,14 @@ export interface JSearchExtras {
   datePosted?: "today" | "3days" | "week" | "month" | "all";
   employmentTypes?: string[]; // FULLTIME, PARTTIME, CONTRACTOR, INTERN
   jobRequirements?: string[]; // under_3_years_experience, more_than_3_years_experience, no_experience, no_degree
+  /** pages of ~10 results (default 1). Assume each page counts against the monthly quota. */
+  numPages?: number;
 }
 
 export async function searchJSearch(q: SearchQuery, onQuota?: (quota: ApiQuota) => void, extras: JSearchExtras = {}): Promise<NormalizedJob[]> {
   if (!jsearchConfigured()) return [];
-  const params = new URLSearchParams({ query: q.role, num_pages: "1", date_posted: extras.datePosted ?? "month", country: q.country || "in" });
+  const pages = Math.max(1, Math.min(3, Math.round(extras.numPages ?? 1)));
+  const params = new URLSearchParams({ query: q.role, num_pages: String(pages), date_posted: extras.datePosted ?? "month", country: q.country || "in" });
   if (q.location && !q.remoteOnly) params.set("location", q.location);
   if (q.remoteOnly) params.set("work_from_home", "true");
   if (extras.employmentTypes?.length) params.set("employment_types", extras.employmentTypes.join(","));
