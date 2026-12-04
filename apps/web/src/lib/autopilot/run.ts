@@ -37,6 +37,72 @@ export async function claimRun(admin: SupabaseClient, userId: string, runDate: s
   return existing.id as string;
 }
 
+type PickMatch = { job_id: string; score: number; job: { title: string; company_name: string; company_domain: string | null } | null };
+
+/**
+ * The selection rule, kept pure so it can be tested on fake data: best score first, at most
+ * `dailyCount`, skip finished jobs, one job per company per day, skip companies in cooldown.
+ */
+export function chooseJobs(matches: PickMatch[], opts: { dailyCount: number; done: Set<string>; inCooldown: (name: string, domain: string | null) => boolean }) {
+  const picked: AutopilotJob[] = [];
+  const companiesToday = new Set<string>();
+  let skippedCooldown = 0;
+  for (const m of matches) {
+    if (picked.length >= opts.dailyCount) break;
+    const j = m.job;
+    if (!j || opts.done.has(m.job_id)) continue;
+    const company = norm(j.company_name);
+    if (companiesToday.has(company)) continue; // one job per company per day
+    if (opts.inCooldown(j.company_name, domainOf(j.company_domain))) {
+      skippedCooldown++;
+      continue;
+    }
+    companiesToday.add(company);
+    picked.push({ job_id: m.job_id, title: j.title, company: j.company_name, score: m.score, status: "queued" });
+  }
+  return { picked, skippedCooldown };
+}
+
+/** Loads today's candidates (AI-scored, at or above the minimum score) and applies chooseJobs. */
+async function pickToday(admin: SupabaseClient, userId: string, settings: AutopilotSettings) {
+  const [{ data: matches }, { data: pipelines }, { data: recentContacts }, { data: gmail }, { data: outreachRuns }] = await Promise.all([
+    admin
+      .from("job_matches")
+      .select("job_id, score, status, job:jobs(title, company_name, company_domain)")
+      .eq("user_id", userId)
+      // in_pipeline is included so jobs whose earlier run FAILED get another try (finished ones are skipped below)
+      .in("status", ["new", "saved", "in_pipeline"])
+      .eq("ai_scored", true) // never act on a job the AI hasn't read yet
+      .gte("score", settings.min_score)
+      .order("score", { ascending: false })
+      .limit(200),
+    admin.from("job_pipelines").select("job_id, status").eq("user_id", userId),
+    settings.company_cooldown_days > 0
+      ? admin
+          .from("contact_log")
+          .select("company_key")
+          .eq("user_id", userId)
+          .gte("drafted_at", new Date(Date.now() - settings.company_cooldown_days * 86_400_000).toISOString())
+      : Promise.resolve({ data: [] as { company_key: string }[] }),
+    admin.from("connections").select("status").eq("user_id", userId).eq("provider", "gmail").maybeSingle(),
+    admin.from("outreach_runs").select("job_id, status").eq("user_id", userId),
+  ]);
+  // "finished" = crew done AND (outreach done, or outreach switched off). Anything else (failed, half-done) is retried.
+  const outreachDone = new Set((outreachRuns ?? []).filter((o) => o.status === "done").map((o) => o.job_id));
+  const done = new Set(
+    (pipelines ?? [])
+      .filter((p) => p.status === "running" || p.status === "queued" || (p.status === "done" && (!settings.run_outreach || outreachDone.has(p.job_id))))
+      .map((p) => p.job_id),
+  );
+  const cooled = new Set((recentContacts ?? []).map((c) => c.company_key));
+  // contact_log may hold "mercor.com" while a new job only knows the name "Mercor": compare both ways
+  const inCooldown = (name: string, domain: string | null) => {
+    const n = norm(name).replace(/\s+/g, "");
+    return (!!domain && cooled.has(domain)) || [...cooled].some((k) => k.replace(/\s+/g, "") === n || k.split(".")[0] === n);
+  };
+  return { ...chooseJobs((matches ?? []) as unknown as PickMatch[], { dailyCount: settings.daily_count, done, inCooldown }), gmail };
+}
+
 export async function runAutopilot(admin: SupabaseClient, userId: string, runId: string) {
   const settings = await loadSettings(admin, userId);
   const notes: string[] = [];
@@ -59,70 +125,28 @@ export async function runAutopilot(admin: SupabaseClient, userId: string, runId:
       }
     }
 
-    // ------------------------------------------------------------ 1b. score the backlog
-    // Searches keep more jobs than the AI scores at once ("not AI-scored yet"). Read one batch of those
-    // (best keyword matches first) so a strong job hiding there can still be picked today.
-    try {
-      const r = await scoreUnscoredMatches(admin, userId);
-      if (r.scored) summary.backlog_scored = r.scored;
-    } catch (err) {
-      if (!(err instanceof SearchError)) console.error("[autopilot] backlog scoring", userId, err);
-    }
-
     // ------------------------------------------------------------ 2. pick
     await save({ phase: "pick" });
-    const [{ data: matches }, { data: pipelines }, { data: recentContacts }, { data: gmail }, { data: outreachRuns }] = await Promise.all([
-      admin
-        .from("job_matches")
-        .select("job_id, score, status, job:jobs(title, company_name, company_domain)")
-        .eq("user_id", userId)
-        // in_pipeline is included so jobs whose earlier run FAILED get another try (finished ones are skipped below)
-        .in("status", ["new", "saved", "in_pipeline"])
-        .eq("ai_scored", true) // never act on a job the AI hasn't read yet
-        .gte("score", settings.min_score)
-        .order("score", { ascending: false })
-        .limit(200),
-      admin.from("job_pipelines").select("job_id, status").eq("user_id", userId),
-      settings.company_cooldown_days > 0
-        ? admin
-            .from("contact_log")
-            .select("company_key")
-            .eq("user_id", userId)
-            .gte("drafted_at", new Date(Date.now() - settings.company_cooldown_days * 86_400_000).toISOString())
-        : Promise.resolve({ data: [] as { company_key: string }[] }),
-      admin.from("connections").select("status").eq("user_id", userId).eq("provider", "gmail").maybeSingle(),
-      admin.from("outreach_runs").select("job_id, status").eq("user_id", userId),
-    ]);
-    // "finished" = crew done AND (outreach done, or outreach switched off). Anything else (failed, half-done) is retried.
-    const outreachDone = new Set((outreachRuns ?? []).filter((o) => o.status === "done").map((o) => o.job_id));
-    const done = new Set(
-      (pipelines ?? [])
-        .filter((p) => p.status === "running" || p.status === "queued" || (p.status === "done" && (!settings.run_outreach || outreachDone.has(p.job_id))))
-        .map((p) => p.job_id),
-    );
-    const cooled = new Set((recentContacts ?? []).map((c) => c.company_key));
-    // contact_log may hold "mercor.com" while a new job only knows the name "Mercor": compare both ways
-    const inCooldown = (name: string, domain: string | null) => {
-      const n = norm(name).replace(/\s+/g, "");
-      return (!!domain && cooled.has(domain)) || [...cooled].some((k) => k.replace(/\s+/g, "") === n || k.split(".")[0] === n);
-    };
+    let pick = await pickToday(admin, userId, settings);
 
-    const picked: AutopilotJob[] = [];
-    const companiesToday = new Set<string>();
-    let skippedCooldown = 0;
-    for (const m of matches ?? []) {
-      if (picked.length >= settings.daily_count) break;
-      const j = m.job as unknown as { title: string; company_name: string; company_domain: string | null } | null;
-      if (!j || done.has(m.job_id)) continue;
-      const company = norm(j.company_name);
-      if (companiesToday.has(company)) continue; // one job per company per day
-      if (inCooldown(j.company_name, domainOf(j.company_domain))) {
-        skippedCooldown++;
-        continue;
+    // Searches keep more jobs than the AI scores at once ("not AI-scored yet"). Only when today's scored
+    // matches aren't enough for your "Jobs per day", the AI reads one batch of those (best keyword
+    // matches first) and we pick again. On a good day this step is skipped (saves AI cost).
+    if (pick.picked.length < settings.daily_count) {
+      try {
+        const r = await scoreUnscoredMatches(admin, userId);
+        if (r.scored) {
+          summary.backlog_scored = r.scored;
+          pick = await pickToday(admin, userId, settings);
+        }
+      } catch (err) {
+        if (!(err instanceof SearchError)) console.error("[autopilot] backlog scoring", userId, err);
       }
-      companiesToday.add(company);
-      picked.push({ job_id: m.job_id, title: j.title, company: j.company_name, score: m.score, status: "queued" });
+    } else {
+      summary.backlog_skipped = true;
     }
+
+    const { picked, skippedCooldown, gmail } = pick;
     jobs = picked;
     summary.picked = picked.length;
     if (skippedCooldown) notes.push(`${skippedCooldown} good match(es) skipped: company contacted in the last ${settings.company_cooldown_days} days.`);

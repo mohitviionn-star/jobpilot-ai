@@ -2,7 +2,7 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { CompanyBriefSchema, type CompanyBrief, type Resume } from "@jobpilot/shared";
-import { anthropic, CLAUDE_MODEL } from "@/lib/ai/anthropic";
+import { anthropic, CLAUDE_MODEL, MODELS } from "@/lib/ai/anthropic";
 
 /**
  * Company research agent.
@@ -112,7 +112,7 @@ Research this company and role. End with concise research notes, citing source U
   // Pass 2: structure the notes (cheap, no tools)
   const sourceList = [...sources].slice(0, 25).map(([url, title]) => `- ${title}: ${url}`).join("\n");
   const structured = await anthropic.messages.parse({
-    model: CLAUDE_MODEL,
+    model: MODELS.fast, // structures notes already gathered by the best model (+ talking points)
     max_tokens: 8000,
     output_config: { effort: "low", format: zodOutputFormat(CompanyBriefSchema) },
     system:
