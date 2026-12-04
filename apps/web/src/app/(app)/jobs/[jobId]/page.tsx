@@ -23,7 +23,7 @@ export default async function JobWorkspacePage({ params }: { params: Promise<{ j
       .eq("job_id", jobId)
       .maybeSingle(),
     supabase.from("job_pipelines").select("status, steps, current_step, error, updated_at").eq("user_id", user!.id).eq("job_id", jobId).maybeSingle<PipelineView>(),
-    supabase.from("company_research").select("brief").eq("user_id", user!.id).eq("job_id", jobId).maybeSingle(),
+    supabase.from("company_research").select("brief, depth, reused_from").eq("user_id", user!.id).eq("job_id", jobId).maybeSingle(),
     supabase.from("resume_variants").select("variant_json, change_log, keywords, ats_before, ats_after, pdf_path, updated_at").eq("user_id", user!.id).eq("job_id", jobId).maybeSingle(),
     supabase.from("resumes").select("parsed_json").eq("user_id", user!.id).eq("is_master", true).maybeSingle(),
   ]);
@@ -47,6 +47,7 @@ export default async function JobWorkspacePage({ params }: { params: Promise<{ j
       match={{ score: match.score, verdict: match.verdict, reasons: match.reasons as string[], gaps: match.gaps as string[], status: match.status, applied_at: match.applied_at, ai_scored: match.ai_scored }}
       pipeline={pipeline}
       brief={(research?.brief as CompanyBrief) ?? null}
+      briefMeta={research ? { depth: research.depth as "full" | "light", reusedFrom: research.reused_from as string | null } : null}
       variant={
         variant
           ? {

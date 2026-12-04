@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { PIPELINE_STEPS, type CompanyBrief, type PipelineStep, type Resume, type StepState } from "@jobpilot/shared";
-import { researchCompany } from "./research";
+import { AUTOPILOT_DEFAULTS, PIPELINE_STEPS, type CompanyBrief, type PipelineStep, type ResearchDepth, type Resume, type StepState } from "@jobpilot/shared";
+import { adaptBriefToRole, findReusableBrief, researchCompany } from "./research";
 import { tailorResume } from "./tailor";
 import { renderResumePdf } from "@/lib/pdf/resume-pdf";
 
@@ -45,18 +45,33 @@ export async function runPipeline(admin: SupabaseClient, userId: string, jobId: 
       ]);
     }
 
-    // ---- 1. research ----
+    // ---- 1. research (depth = the user's setting: full / light / off) ----
     let brief: CompanyBrief | null = null;
-    const { data: existingResearch } = await admin.from("company_research").select("brief").eq("user_id", userId).eq("job_id", jobId).maybeSingle();
+    const [{ data: existingResearch }, { data: apSettings }] = await Promise.all([
+      admin.from("company_research").select("brief").eq("user_id", userId).eq("job_id", jobId).maybeSingle(),
+      admin.from("autopilot_settings").select("research_depth").eq("user_id", userId).maybeSingle(),
+    ]);
+    const depth = ((apSettings?.research_depth as ResearchDepth | undefined) ?? AUTOPILOT_DEFAULTS.research_depth) as ResearchDepth;
     if (existingResearch) {
       brief = existingResearch.brief as CompanyBrief;
       await setStep("research", { status: "done", finished_at: now() });
+    } else if (depth === "off") {
+      // resume + emails work from the job post alone; the people finder still looks up the company website
+      await setStep("research", { status: "skipped", finished_at: now() });
     } else {
       await setStep("research", { status: "running", started_at: now() });
-      const result = await researchCompany(job, master);
-      brief = result.brief;
+      const reusable = await findReusableBrief(admin, userId, job, depth);
+      let row: { depth: "full" | "light"; reused_from: string | null };
+      if (reusable) {
+        // same company researched recently: keep its facts, rewrite only the parts about THIS role
+        brief = await adaptBriefToRole(reusable.brief, job, master);
+        row = { depth: reusable.depth, reused_from: reusable.created_at };
+      } else {
+        brief = (await researchCompany(job, master, depth)).brief;
+        row = { depth, reused_from: null };
+      }
       await admin.from("company_research").upsert(
-        { user_id: userId, job_id: jobId, company_name: job.company_name, brief, sources: brief.sources },
+        { user_id: userId, job_id: jobId, company_name: job.company_name, brief, sources: brief.sources, ...row },
         { onConflict: "user_id,job_id" },
       );
       await setStep("research", { status: "done", started_at: steps.research?.started_at, finished_at: now() });

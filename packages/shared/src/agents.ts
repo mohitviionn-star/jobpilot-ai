@@ -89,7 +89,8 @@ export const PIPELINE_STEPS = ["research", "tailor", "pdf"] as const;
 export const OUTREACH_STEPS = ["find_people", "write_emails", "gmail_drafts"] as const;
 export type OutreachStep = (typeof OUTREACH_STEPS)[number];
 export type PipelineStep = (typeof PIPELINE_STEPS)[number];
-export type StepStatus = "pending" | "running" | "done" | "failed";
+/** "skipped" = switched off by the user's settings (e.g. company research = Off) */
+export type StepStatus = "pending" | "running" | "done" | "failed" | "skipped";
 export interface StepState {
   status: StepStatus;
   started_at?: string;

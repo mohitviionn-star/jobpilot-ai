@@ -11,7 +11,10 @@ export const AutopilotSettingsSchema = z.object({
   run_outreach: z.boolean(),
   person_cooldown_days: z.number().int().min(0).max(365),
   company_cooldown_days: z.number().int().min(0).max(365),
+  /** how deeply the research agent studies each company (cost vs how personal the emails are) */
+  research_depth: z.enum(["full", "light", "off"]),
 });
+export type ResearchDepth = AutopilotSettings["research_depth"];
 export type AutopilotSettings = z.infer<typeof AutopilotSettingsSchema>;
 
 export const AUTOPILOT_DEFAULTS: AutopilotSettings = {
@@ -24,6 +27,7 @@ export const AUTOPILOT_DEFAULTS: AutopilotSettings = {
   run_outreach: true,
   person_cooldown_days: 30,
   company_cooldown_days: 14,
+  research_depth: "light",
 };
 
 export type AutopilotJobStatus = "queued" | "crew" | "outreach" | "done" | "failed";

@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertTriangle, Bot, Check, Clock, Loader2, Mail, MailX, Plane, Play, Save, Search, Sparkles, XCircle } from "lucide-react";
+import { AlertTriangle, Bot, Check, Clock, Loader2, Mail, MailX, Plane, Play, Save, Search, Sparkles, Wallet, XCircle } from "lucide-react";
 import type { AutopilotJob, AutopilotSettings } from "@jobpilot/shared";
 import { Button } from "@/components/ui/button";
 import { getAutopilot, runAutopilotNow, saveAutopilotSettings, type AutopilotRunView } from "@/lib/actions/autopilot";
+import { estimateRunCost, usd } from "@/lib/autopilot/cost";
 import { cn } from "@/lib/utils";
 
 type Data = Awaited<ReturnType<typeof getAutopilot>>;
@@ -24,6 +25,63 @@ function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean
     >
       <motion.span layout transition={{ type: "spring", stiffness: 600, damping: 32 }} className={cn("absolute top-1 size-5 rounded-full bg-white shadow", checked ? "right-1" : "left-1")} />
     </button>
+  );
+}
+
+const DEPTHS = [
+  { id: "full", label: "Full" },
+  { id: "light", label: "Light" },
+  { id: "off", label: "Off" },
+] as const;
+const DEPTH_HINT = {
+  full: "Deepest research: most personal emails (~$0.50 per job)",
+  light: "Key facts, news and talking points: still personal emails (~$0.12 per job)",
+  off: "No research: resume and emails use the job post only (no cost)",
+} as const;
+
+/** Live estimate of what one run costs with the settings on screen (updates before saving). */
+function CostCard({ settings }: { settings: AutopilotSettings }) {
+  const c = estimateRunCost(settings);
+  const range = (a: number, b: number) => (usd(a) === usd(b) ? `~${usd(a)}` : `~${usd(a)}–${usd(b)}`);
+  return (
+    <div className="mt-4 rounded-2xl border border-brand-100 bg-brand-50/60 p-4 text-sm">
+      <p className="flex items-center gap-2 font-bold">
+        <Wallet className="size-4 text-brand-600" /> Estimated cost
+      </p>
+      <dl className="mt-2 space-y-1.5">
+        <div className="flex flex-wrap justify-between gap-x-3">
+          <dt className="text-muted">Per job</dt>
+          <dd className="text-right">
+            <b>~{usd(c.perJob)}</b>
+            {c.parts.length > 0 && <span className="text-xs text-muted"> ({c.parts.map((p) => `${p.label} ${usd(p.amount)}`).join(" · ")})</span>}
+          </dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="text-muted">Per run</dt>
+          <dd>
+            <b>{range(c.runLow, c.runHigh)}</b>
+            <span className="text-xs text-muted">
+              {" "}
+              ({settings.daily_count} job{settings.daily_count > 1 ? "s" : ""} + job scoring)
+            </span>
+          </dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="text-muted">Per month</dt>
+          <dd>
+            <b>{range(c.monthLow, c.monthHigh)}</b>
+            <span className="text-xs text-muted"> (if it runs every day)</span>
+          </dd>
+        </div>
+        {c.apolloCredits > 0 && (
+          <div className="flex justify-between gap-3">
+            <dt className="text-muted">Plus</dt>
+            <dd className="text-xs">up to {c.apolloCredits} Apollo credits per run (if Apollo is connected)</dd>
+          </div>
+        )}
+      </dl>
+      <p className="mt-2 text-xs text-muted">Estimates. Less when a company was researched in the last 30 days.</p>
+    </div>
   );
 }
 
@@ -288,6 +346,25 @@ export function AutopilotView({ initial }: { initial: Data }) {
             <Row title="Outreach (Gmail drafts)" hint="Off = research + tailored resume only">
               <Toggle checked={form.run_outreach} onChange={(v) => set("run_outreach", v)} />
             </Row>
+            <Row title="Company research" hint={DEPTH_HINT[form.research_depth]}>
+              <div role="radiogroup" aria-label="Company research depth" className="flex rounded-xl border border-line bg-white p-0.5">
+                {DEPTHS.map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={form.research_depth === d.id}
+                    onClick={() => set("research_depth", d.id)}
+                    className={cn(
+                      "cursor-pointer rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors",
+                      form.research_depth === d.id ? "bg-brand-600 text-white" : "text-muted hover:text-ink",
+                    )}
+                  >
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            </Row>
             <Row title="Person cooldown" hint="Never email the same address again within">
               <NumberField value={form.person_cooldown_days} min={0} max={365} suffix="days" onChange={(v) => set("person_cooldown_days", v)} />
             </Row>
@@ -295,6 +372,7 @@ export function AutopilotView({ initial }: { initial: Data }) {
               <NumberField value={form.company_cooldown_days} min={0} max={365} suffix="days" onChange={(v) => set("company_cooldown_days", v)} />
             </Row>
           </div>
+          <CostCard settings={form} />
           <Button onClick={save} loading={saving} disabled={!dirty} className="mt-4 w-full">
             <Save className="size-4" /> {dirty ? "Save settings" : "Saved"}
           </Button>

@@ -81,7 +81,9 @@ function AgentStepper({ pipeline }: { pipeline: PipelineView | null }) {
               </span>
               <div>
                 <p className="text-sm font-bold">{s.label}</p>
-                <p className="text-xs text-muted">{failed ? pipeline?.steps?.[s.id]?.error : done ? "Done" : running ? "Working…" : s.hint}</p>
+                <p className="text-xs text-muted">
+                  {failed ? pipeline?.steps?.[s.id]?.error : done ? "Done" : st === "skipped" ? "Skipped (research is Off in Autopilot settings)" : running ? "Working…" : s.hint}
+                </p>
               </div>
             </div>
           </motion.div>
@@ -354,6 +356,7 @@ export function WorkspaceView({
   match,
   pipeline: initialPipeline,
   brief,
+  briefMeta,
   variant,
   master,
 }: {
@@ -362,6 +365,8 @@ export function WorkspaceView({
   match: { score: number; verdict: string | null; reasons: string[]; gaps: string[]; status: string; applied_at: string | null; ai_scored: boolean };
   pipeline: PipelineView | null;
   brief: CompanyBrief | null;
+  /** which research depth made the brief, and whether it was reused from another job at the same company */
+  briefMeta?: { depth: "full" | "light"; reusedFrom: string | null } | null;
   variant: VariantView | null;
   master: Resume | null;
 }) {
@@ -511,7 +516,22 @@ export function WorkspaceView({
           </div>
           <AnimatePresence mode="wait">
             <motion.div key={tab} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.25 }} className="mt-5">
-              {tab === "brief" && brief && <BriefView brief={brief} />}
+              {tab === "brief" && brief && (
+                <>
+                  {briefMeta && (briefMeta.depth === "light" || briefMeta.reusedFrom) && (
+                    <p className="mb-3 rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-800">
+                      {briefMeta.reusedFrom ? (
+                        <>
+                          Reused research on this company from <LocalDate iso={briefMeta.reusedFrom} /> (role details updated for this job, no new web search).
+                        </>
+                      ) : null}
+                      {briefMeta.reusedFrom && briefMeta.depth === "light" ? " " : null}
+                      {briefMeta.depth === "light" ? "Light research: key facts and news from a few searches. Switch to Full in Autopilot settings for deeper research." : null}
+                    </p>
+                  )}
+                  <BriefView brief={brief} />
+                </>
+              )}
               {tab === "resume" && variant && <TailoredView variant={variant} master={master} />}
               {tab === "pdf" && variant?.hasPdf && <PdfView jobId={jobId} version={variant.updatedAt} />}
               {tab === "outreach" && variant?.hasPdf && <OutreachPanel jobId={jobId} applyUrl={job.apply_url} />}
