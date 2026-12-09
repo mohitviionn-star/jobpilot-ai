@@ -9,6 +9,7 @@ import { revalidatePath } from "next/cache";
 import { BasicsSchema, PreferencesSchema, ResumeSchema, type Basics, type Preferences, type Resume } from "@jobpilot/shared";
 import { createClient } from "@/lib/supabase/server";
 import { parseResume, ResumeParseError, RESUME_MIME_TYPES } from "@/lib/ai/parse-resume";
+import { withUserAi } from "@/lib/ai/anthropic";
 import type { ActionResult, ResumeRow } from "@/lib/types";
 
 const MAX_RESUME_BYTES = 10 * 1024 * 1024;
@@ -102,7 +103,8 @@ export async function processResume(file: {
   }
 
   try {
-    const parsedResume = await parseResume(Buffer.from(await blob.arrayBuffer()), file.mimeType);
+    const bytes = Buffer.from(await blob.arrayBuffer());
+    const parsedResume = await withUserAi(supabase, user.id, () => parseResume(bytes, file.mimeType));
 
     // Make this the master resume (only one allowed per user)
     await supabase.from("resumes").update({ is_master: false }).eq("user_id", user.id).eq("is_master", true);

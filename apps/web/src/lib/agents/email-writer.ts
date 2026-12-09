@@ -1,7 +1,7 @@
 import "server-only";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { OutreachEmailSchema, type CompanyBrief, type OutreachEmail, type Resume } from "@jobpilot/shared";
-import { anthropic, CLAUDE_MODEL } from "@/lib/ai/anthropic";
+import { anthropic, models } from "@/lib/ai/anthropic";
 
 /**
  * Email writer + reviewer.
@@ -122,7 +122,7 @@ ${candidate.experience.slice(0, 4).map((e) => `- ${e.title} at ${e.company} (${e
 
   for (let attempt = 0; attempt < 2; attempt++) {
     const res = await anthropic.messages.parse({
-      model: CLAUDE_MODEL,
+      model: models().best,
       max_tokens: 4000,
       output_config: { effort: "medium", format: zodOutputFormat(OutreachEmailSchema) },
       system: WRITER_SYSTEM,

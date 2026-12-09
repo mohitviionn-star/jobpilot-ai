@@ -16,6 +16,7 @@ import {
 import { OUTREACH_STEPS, type CompanyBrief, type OutreachStep, type Resume, type StepState } from "@jobpilot/shared";
 import { domainOf, extractEmails, findPeopleOnWeb, isCompanySite, isConfirmed, isGenericInbox, pageShowsEmail, rankPeople, type PersonCandidate } from "./people-finder";
 import { writeOutreachEmail } from "./email-writer";
+import { withUserAi } from "@/lib/ai/anthropic";
 
 /**
  * Outreach agents for ONE job (after Phase 4 produced the brief + tailored PDF):
@@ -130,6 +131,10 @@ async function saveDraft(
  * Same rules as the run: confirmed email only, cooldown respected, PDF attached, never sent.
  */
 export async function draftForContact(admin: SupabaseClient, userId: string, jobId: string, contactId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  return withUserAi(admin, userId, () => draftForContactWork(admin, userId, jobId, contactId));
+}
+
+async function draftForContactWork(admin: SupabaseClient, userId: string, jobId: string, contactId: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const { data: c } = await admin
     .from("decision_makers")
     .select("id, name, title, email, email_status, is_generic")
@@ -183,6 +188,10 @@ export async function draftForContact(admin: SupabaseClient, userId: string, job
 }
 
 export async function runOutreach(admin: SupabaseClient, userId: string, jobId: string, opts: { force?: boolean } = {}) {
+  return withUserAi(admin, userId, () => outreachWork(admin, userId, jobId, opts));
+}
+
+async function outreachWork(admin: SupabaseClient, userId: string, jobId: string, opts: { force?: boolean }) {
   const now = () => new Date().toISOString();
   let steps: Steps = Object.fromEntries(OUTREACH_STEPS.map((s) => [s, { status: "pending" }]));
   const summary: Record<string, unknown> = { hunter_calls: 0, notes: [] as string[] };

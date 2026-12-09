@@ -4,10 +4,10 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { AlertTriangle, Bot, Check, Clock, Loader2, Mail, MailX, Plane, Play, Save, Search, Sparkles, Wallet, XCircle } from "lucide-react";
-import type { AutopilotJob, AutopilotSettings } from "@jobpilot/shared";
+import type { AiQuality, AutopilotJob, AutopilotSettings } from "@jobpilot/shared";
 import { Button } from "@/components/ui/button";
 import { getAutopilot, runAutopilotNow, saveAutopilotSettings, type AutopilotRunView } from "@/lib/actions/autopilot";
-import { estimateRunCost, usd } from "@/lib/autopilot/cost";
+import { COST, estimateRunCost, usd } from "@/lib/autopilot/cost";
 import { cn } from "@/lib/utils";
 
 type Data = Awaited<ReturnType<typeof getAutopilot>>;
@@ -33,11 +33,52 @@ const DEPTHS = [
   { id: "light", label: "Light" },
   { id: "off", label: "Off" },
 ] as const;
-const DEPTH_HINT = {
-  full: "Deepest research: most personal emails (~$0.50 per job)",
-  light: "Key facts, news and talking points: still personal emails (~$0.12 per job)",
-  off: "No research: resume and emails use the job post only (no cost)",
+const depthHint = (depth: AutopilotSettings["research_depth"], quality: AiQuality) => {
+  const price = usd(COST[quality].research[depth]);
+  return {
+    full: `Deepest research: most personal emails (~${price} per job)`,
+    light: `Key facts, news and talking points: still personal emails (~${price} per job)`,
+    off: "No research: resume and emails use the job post only (no cost)",
+  }[depth];
+};
+
+const QUALITIES = [
+  { id: "best", label: "Best" },
+  { id: "economy", label: "Economy" },
+] as const;
+const QUALITY_HINT = {
+  best: "Opus writes your resume, emails and research: the most polished results",
+  economy: "Haiku does every step: good results for a fraction of the cost",
 } as const;
+
+/** A small pill-style radio group (Full / Light / Off, Best / Economy). */
+function Segmented<T extends string>({ label, value, options, onChange, disabled }: { label: string; value: T; options: readonly { id: T; label: string }[]; onChange: (v: T) => void; disabled?: (id: T) => boolean }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex rounded-xl border border-line bg-white p-0.5">
+      {options.map((o) => {
+        const off = disabled?.(o.id) ?? false;
+        return (
+          <button
+            key={o.id}
+            type="button"
+            role="radio"
+            aria-checked={value === o.id}
+            disabled={off}
+            title={off ? "Turned off on this server" : undefined}
+            onClick={() => onChange(o.id)}
+            className={cn(
+              "rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors",
+              off ? "cursor-not-allowed text-slate-300" : "cursor-pointer",
+              value === o.id ? "bg-brand-600 text-white" : !off && "text-muted hover:text-ink",
+            )}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 /** Live estimate of what one run costs with the settings on screen (updates before saving). */
 function CostCard({ settings }: { settings: AutopilotSettings }) {
@@ -47,6 +88,7 @@ function CostCard({ settings }: { settings: AutopilotSettings }) {
     <div className="mt-4 rounded-2xl border border-brand-100 bg-brand-50/60 p-4 text-sm">
       <p className="flex items-center gap-2 font-bold">
         <Wallet className="size-4 text-brand-600" /> Estimated cost
+        <span className="ml-auto rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-brand-700">{settings.ai_quality === "best" ? "Best quality" : "Economy"}</span>
       </p>
       <dl className="mt-2 space-y-1.5">
         <div className="flex flex-wrap justify-between gap-x-3">
@@ -346,24 +388,11 @@ export function AutopilotView({ initial }: { initial: Data }) {
             <Row title="Outreach (Gmail drafts)" hint="Off = research + tailored resume only">
               <Toggle checked={form.run_outreach} onChange={(v) => set("run_outreach", v)} />
             </Row>
-            <Row title="Company research" hint={DEPTH_HINT[form.research_depth]}>
-              <div role="radiogroup" aria-label="Company research depth" className="flex rounded-xl border border-line bg-white p-0.5">
-                {DEPTHS.map((d) => (
-                  <button
-                    key={d.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={form.research_depth === d.id}
-                    onClick={() => set("research_depth", d.id)}
-                    className={cn(
-                      "cursor-pointer rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors",
-                      form.research_depth === d.id ? "bg-brand-600 text-white" : "text-muted hover:text-ink",
-                    )}
-                  >
-                    {d.label}
-                  </button>
-                ))}
-              </div>
+            <Row title="AI quality" hint={data.bestAllowed ? QUALITY_HINT[form.ai_quality] : `${QUALITY_HINT.economy}. Best is turned off on this server.`}>
+              <Segmented label="AI quality" value={form.ai_quality} options={QUALITIES} onChange={(v) => set("ai_quality", v)} disabled={(id) => id === "best" && !data.bestAllowed} />
+            </Row>
+            <Row title="Company research" hint={depthHint(form.research_depth, form.ai_quality)}>
+              <Segmented label="Company research depth" value={form.research_depth} options={DEPTHS} onChange={(v) => set("research_depth", v)} />
             </Row>
             <Row title="Person cooldown" hint="Never email the same address again within">
               <NumberField value={form.person_cooldown_days} min={0} max={365} suffix="days" onChange={(v) => set("person_cooldown_days", v)} />

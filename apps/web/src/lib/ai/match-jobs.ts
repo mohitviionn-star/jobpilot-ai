@@ -2,7 +2,7 @@ import "server-only";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { JobScoreBatchSchema, type JobScore, type Resume } from "@jobpilot/shared";
 import type { NormalizedJob } from "@jobpilot/jobs";
-import { anthropic, MODELS } from "./anthropic";
+import { anthropic, models } from "./anthropic";
 
 /**
  * AI job matcher: scores how well each job fits the candidate.
@@ -80,7 +80,7 @@ ${j.description.slice(0, 3500)}
 
 async function scoreBatch(candidate: string, batch: { ref: string; job: NormalizedJob }[]): Promise<JobScore[]> {
   const response = await anthropic.messages.parse({
-    model: MODELS.score,
+    model: models().score,
     max_tokens: 16000,
     output_config: { effort: "low", format: zodOutputFormat(JobScoreBatchSchema) },
     system: [

@@ -4,6 +4,7 @@ import { AUTOPILOT_DEFAULTS, PIPELINE_STEPS, type CompanyBrief, type PipelineSte
 import { adaptBriefToRole, findReusableBrief, researchCompany } from "./research";
 import { tailorResume } from "./tailor";
 import { renderResumePdf } from "@/lib/pdf/resume-pdf";
+import { withUserAi } from "@/lib/ai/anthropic";
 
 /**
  * Runs the agent crew for ONE job: research -> tailor -> pdf.
@@ -15,6 +16,10 @@ import { renderResumePdf } from "@/lib/pdf/resume-pdf";
 type Steps = Partial<Record<PipelineStep, StepState>>;
 
 export async function runPipeline(admin: SupabaseClient, userId: string, jobId: string, opts: { force?: boolean } = {}) {
+  return withUserAi(admin, userId, () => pipelineWork(admin, userId, jobId, opts));
+}
+
+async function pipelineWork(admin: SupabaseClient, userId: string, jobId: string, opts: { force?: boolean }) {
   const now = () => new Date().toISOString();
   let steps: Steps = Object.fromEntries(PIPELINE_STEPS.map((s) => [s, { status: "pending" }]));
 

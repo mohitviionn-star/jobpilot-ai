@@ -1,7 +1,7 @@
 import "server-only";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { TailorOutputSchema, type CompanyBrief, type Resume } from "@jobpilot/shared";
-import { anthropic, CLAUDE_MODEL } from "@/lib/ai/anthropic";
+import { anthropic, models } from "@/lib/ai/anthropic";
 
 /**
  * Resume tailor agent + honesty guards.
@@ -60,7 +60,7 @@ function covered(keyword: string, text: string) {
 
 export async function tailorResume(master: Resume, job: { title: string; company_name: string; description: string }, brief: CompanyBrief | null): Promise<TailorResult> {
   const response = await anthropic.messages.parse({
-    model: CLAUDE_MODEL,
+    model: models().best,
     max_tokens: 16000,
     output_config: { effort: "medium", format: zodOutputFormat(TailorOutputSchema) },
     system: TAILOR_SYSTEM,

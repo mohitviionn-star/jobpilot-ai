@@ -2,7 +2,7 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { RankedPeopleSchema, WebPeopleSchema, type CompanyBrief, type WebPeople } from "@jobpilot/shared";
-import { anthropic, MODELS } from "@/lib/ai/anthropic";
+import { anthropic, models, webTools } from "@/lib/ai/anthropic";
 
 /**
  * Finding the right people (and ONLY real, evidenced emails) for one job.
@@ -110,16 +110,14 @@ export async function findPeopleOnWeb(input: { company: string; domain: string |
     },
   ];
   let notes = "";
+  const model = models().fast; // names only: every email is still verified by code / Apollo / Hunter
   for (let turn = 0; turn < 4; turn++) {
     const res = await anthropic.messages.create({
-      model: MODELS.fast, // names only: every email is still verified by code / Apollo / Hunter
+      model,
       max_tokens: 8000,
       output_config: { effort: "medium" },
       system: WEB_SYSTEM,
-      tools: [
-        { type: "web_search_20260209", name: "web_search", max_uses: 4 },
-        { type: "web_fetch_20260209", name: "web_fetch", max_uses: 3 },
-      ],
+      tools: webTools(model, { search: 4, fetch: 3 }),
       messages,
     });
     notes += res.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("\n");
@@ -130,7 +128,7 @@ export async function findPeopleOnWeb(input: { company: string; domain: string |
     break;
   }
   const structured = await anthropic.messages.parse({
-    model: MODELS.extract, // copies names/emails from the notes into a list
+    model: models().extract, // copies names/emails from the notes into a list
     max_tokens: 4000,
     output_config: { effort: "low", format: zodOutputFormat(WebPeopleSchema) },
     system: "Convert the notes into the structure. Only include people and emails explicitly present in the notes, copied exactly. Never create an email address.",
@@ -146,7 +144,7 @@ export async function rankPeople<T extends PersonCandidate>(candidates: T[], job
     .map((c, i) => `C${i + 1}: ${c.name} | ${c.title ?? "title unknown"} | email: ${isConfirmed(c) ? "confirmed" : c.email ? "unconfirmed" : c.apollo_id ? "can be looked up" : "none"} | source: ${c.source}`)
     .join("\n");
   const res = await anthropic.messages.parse({
-    model: MODELS.fast,
+    model: models().fast,
     max_tokens: 2000,
     output_config: { effort: "low", format: zodOutputFormat(RankedPeopleSchema) },
     system: `Pick the best people (max ${max}) to email about this job: prefer the likely hiring manager for the function, then a recruiter/HR, then a senior leader for small companies. Prefer people with a confirmed email. Skip clearly unrelated departments (sales, finance, legal...).`,

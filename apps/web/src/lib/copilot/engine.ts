@@ -3,7 +3,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { anthropic, CLAUDE_MODEL } from "@/lib/ai/anthropic";
+import { anthropic, models, withUserAi } from "@/lib/ai/anthropic";
 import { mintInternalToken } from "@/lib/mcp/auth";
 
 /**
@@ -86,6 +86,10 @@ export async function runCopilotTurn(
   input: { threadId?: string; message?: string; decision?: "approve" | "reject" },
   send: (e: CopilotEvent) => void,
 ) {
+  return withUserAi(admin, userId, () => copilotWork(admin, userId, input, send));
+}
+
+async function copilotWork(admin: SupabaseClient, userId: string, input: { threadId?: string; message?: string; decision?: "approve" | "reject" }, send: (e: CopilotEvent) => void) {
   // ---- thread + history ----
   let threadId = input.threadId;
   let pending: Pending | null = null;
@@ -165,7 +169,7 @@ export async function runCopilotTurn(
     // ---- the agent loop ----
     for (let step = 0; step < MAX_STEPS; step++) {
       const res = await anthropic.messages.create({
-        model: CLAUDE_MODEL,
+        model: models().best,
         max_tokens: 4000,
         output_config: { effort: "medium" },
         system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],

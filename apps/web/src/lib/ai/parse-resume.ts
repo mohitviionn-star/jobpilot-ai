@@ -3,7 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import mammoth from "mammoth";
 import { ResumeSchema, type Resume } from "@jobpilot/shared";
-import { anthropic, CLAUDE_MODEL } from "./anthropic";
+import { anthropic, models } from "./anthropic";
 
 export const RESUME_MIME_TYPES = {
   pdf: "application/pdf",
@@ -47,7 +47,7 @@ export async function parseResume(file: Buffer, mimeType: string): Promise<Resum
   content.push({ type: "text", text: "Extract this resume into the required structure." });
 
   const response = await anthropic.messages.parse({
-    model: CLAUDE_MODEL,
+    model: models().best,
     max_tokens: 16000,
     system: SYSTEM_PROMPT,
     // Extraction is a simple task: low effort = faster and cheaper, same quality here

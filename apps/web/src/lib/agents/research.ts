@@ -4,7 +4,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod/v4";
 import { CompanyBriefSchema, type CompanyBrief, type Resume } from "@jobpilot/shared";
-import { anthropic, CLAUDE_MODEL, MODELS } from "@/lib/ai/anthropic";
+import { anthropic, models, webTools } from "@/lib/ai/anthropic";
 
 /**
  * Company research agent.
@@ -49,14 +49,13 @@ function candidateSummary(r: Resume | null) {
 /** The exact request for one research turn (kept separate so tests can check it without calling the API). */
 export function researchRequest(depth: "full" | "light", messages: Anthropic.MessageParam[]): Anthropic.MessageCreateParamsNonStreaming {
   const d = DEPTH[depth];
-  const tools: Anthropic.ToolUnion[] = [{ type: "web_search_20260209", name: "web_search", max_uses: d.searches }];
-  if (d.fetches > 0) tools.push({ type: "web_fetch_20260209", name: "web_fetch", max_uses: d.fetches });
+  const model = models().best; // facts end up in emails and the resume: the quality's best model at every depth
   return {
-    model: CLAUDE_MODEL, // facts end up in emails and the resume: best model at every depth
+    model,
     max_tokens: 16000,
     system: RESEARCH_SYSTEM + d.extra,
     output_config: { effort: d.effort },
-    tools,
+    tools: webTools(model, { search: d.searches, fetch: d.fetches }),
     messages,
   };
 }
@@ -134,7 +133,7 @@ Research this company and role. End with concise research notes, citing source U
   // Pass 2: structure the notes (cheap, no tools)
   const sourceList = [...sources].slice(0, 25).map(([url, title]) => `- ${title}: ${url}`).join("\n");
   const structured = await anthropic.messages.parse({
-    model: MODELS.fast, // structures notes already gathered by the best model (+ talking points)
+    model: models().fast, // structures notes already gathered (+ talking points)
     max_tokens: 8000,
     output_config: { effort: "low", format: zodOutputFormat(CompanyBriefSchema) },
     system:
@@ -220,7 +219,7 @@ const RolePartsSchema = z.object({
  */
 export async function adaptBriefToRole(brief: CompanyBrief, job: ResearchJob, resume: Resume | null): Promise<CompanyBrief> {
   const res = await anthropic.messages.parse({
-    model: MODELS.fast,
+    model: models().fast,
     max_tokens: 3000,
     output_config: { effort: "low", format: zodOutputFormat(RolePartsSchema) },
     system:

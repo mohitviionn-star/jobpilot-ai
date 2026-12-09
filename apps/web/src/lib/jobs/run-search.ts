@@ -19,6 +19,7 @@ import {
   type SearchQuery,
 } from "@jobpilot/jobs";
 import { scoreJobs } from "@/lib/ai/match-jobs";
+import { withUserAi } from "@/lib/ai/anthropic";
 import { buildSearchPlan, guessCountry, PLAN_SOURCES, publisherAllowed } from "@/lib/jobs/search-plan";
 import { getQuotaSnapshot, MAX_SEARCHES_PER_HOUR, recordAdzunaCalls, recordJSearchQuota } from "@/lib/jobs/quota";
 import type { PreferencesRow, ProfileRow, ResumeRow } from "@/lib/types";
@@ -62,6 +63,10 @@ const MAX_SCORED_PER_HOUR = 96; // "Score with AI" cost guard: about 4 clicks an
  * No new fetching, so it doesn't use any job-API quota.
  */
 export async function scoreUnscoredMatches(admin: SupabaseClient, userId: string): Promise<{ scored: number; remaining: number }> {
+  return withUserAi(admin, userId, () => scoreUnscoredWork(admin, userId));
+}
+
+async function scoreUnscoredWork(admin: SupabaseClient, userId: string): Promise<{ scored: number; remaining: number }> {
   const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
   const { count: recent } = await admin.from("job_matches").select("job_id", { count: "exact", head: true }).eq("user_id", userId).eq("ai_scored", true).gte("matched_at", hourAgo);
   if ((recent ?? 0) >= MAX_SCORED_PER_HOUR) throw new SearchError("The AI already scored a lot of jobs for you this hour. Try again in a little while.");
@@ -136,6 +141,10 @@ export class SearchError extends Error {}
  * Uses the ADMIN client, so every query is filtered by userId.
  */
 export async function runJobSearch(admin: SupabaseClient, userId: string, send: (e: SearchEvent) => void = () => {}): Promise<SearchResult> {
+  return withUserAi(admin, userId, () => jobSearchWork(admin, userId, send));
+}
+
+async function jobSearchWork(admin: SupabaseClient, userId: string, send: (e: SearchEvent) => void): Promise<SearchResult> {
   let searchId: string | null = null;
   try {
     // ---- rate limit + shared API quotas ----

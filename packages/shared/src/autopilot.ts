@@ -13,8 +13,11 @@ export const AutopilotSettingsSchema = z.object({
   company_cooldown_days: z.number().int().min(0).max(365),
   /** how deeply the research agent studies each company (cost vs how personal the emails are) */
   research_depth: z.enum(["full", "light", "off"]),
+  /** which Claude models do the work: best = Opus for resume/emails/research, economy = Haiku for everything */
+  ai_quality: z.enum(["best", "economy"]),
 });
 export type ResearchDepth = AutopilotSettings["research_depth"];
+export type AiQuality = AutopilotSettings["ai_quality"];
 export type AutopilotSettings = z.infer<typeof AutopilotSettingsSchema>;
 
 export const AUTOPILOT_DEFAULTS: AutopilotSettings = {
@@ -28,6 +31,7 @@ export const AUTOPILOT_DEFAULTS: AutopilotSettings = {
   person_cooldown_days: 30,
   company_cooldown_days: 14,
   research_depth: "light",
+  ai_quality: "economy",
 };
 
 export type AutopilotJobStatus = "queued" | "crew" | "outreach" | "done" | "failed";
