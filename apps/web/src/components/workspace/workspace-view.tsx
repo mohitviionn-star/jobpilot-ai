@@ -82,7 +82,10 @@ function AgentStepper({ pipeline }: { pipeline: PipelineView | null }) {
               <div>
                 <p className="text-sm font-bold">{s.label}</p>
                 <p className="text-xs text-muted">
-                  {failed ? pipeline?.steps?.[s.id]?.error : done ? "Done" : st === "skipped" ? "Skipped (research is Off in Autopilot settings)" : running ? "Working…" : s.hint}
+                  {failed ? pipeline?.steps?.[s.id]?.error : done ? "Done" : st === "skipped"
+                      ? pipeline?.steps?.[s.id]?.error
+                        ? "Research failed, so the resume and emails used the job post only. Run again to retry."
+                        : "Skipped (research is Off in Autopilot settings)" : running ? "Working…" : s.hint}
                 </p>
               </div>
             </div>

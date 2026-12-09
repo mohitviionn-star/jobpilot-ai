@@ -65,21 +65,30 @@ async function pipelineWork(admin: SupabaseClient, userId: string, jobId: string
       await setStep("research", { status: "skipped", finished_at: now() });
     } else {
       await setStep("research", { status: "running", started_at: now() });
-      const reusable = await findReusableBrief(admin, userId, job, depth);
-      let row: { depth: "full" | "light"; reused_from: string | null };
-      if (reusable) {
-        // same company researched recently: keep its facts, rewrite only the parts about THIS role
-        brief = await adaptBriefToRole(reusable.brief, job, master);
-        row = { depth: reusable.depth, reused_from: reusable.created_at };
-      } else {
-        brief = (await researchCompany(job, master, depth)).brief;
-        row = { depth, reused_from: null };
+      try {
+        const reusable = await findReusableBrief(admin, userId, job, depth);
+        let row: { depth: "full" | "light"; reused_from: string | null };
+        if (reusable) {
+          // same company researched recently: keep its facts, rewrite only the parts about THIS role
+          brief = await adaptBriefToRole(reusable.brief, job, master);
+          row = { depth: reusable.depth, reused_from: reusable.created_at };
+        } else {
+          brief = (await researchCompany(job, master, depth)).brief;
+          row = { depth, reused_from: null };
+        }
+        await admin.from("company_research").upsert(
+          { user_id: userId, job_id: jobId, company_name: job.company_name, brief, sources: brief.sources, ...row },
+          { onConflict: "user_id,job_id" },
+        );
+        await setStep("research", { status: "done", started_at: steps.research?.started_at, finished_at: now() });
+      } catch (err) {
+        // research is a nice-to-have: carry on like research "Off" (resume + emails from the job post)
+        // instead of losing the whole job. "Run again" on the job page retries it.
+        console.error("[pipeline] research failed, continuing without it", jobId, err);
+        brief = null;
+        const reason = err instanceof Error ? err.message.slice(0, 160) : "unknown error";
+        await setStep("research", { status: "skipped", error: reason, started_at: steps.research?.started_at, finished_at: now() });
       }
-      await admin.from("company_research").upsert(
-        { user_id: userId, job_id: jobId, company_name: job.company_name, brief, sources: brief.sources, ...row },
-        { onConflict: "user_id,job_id" },
-      );
-      await setStep("research", { status: "done", started_at: steps.research?.started_at, finished_at: now() });
     }
 
     // ---- 2. tailor ----

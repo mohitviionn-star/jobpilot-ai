@@ -13,7 +13,7 @@ import {
   markConnection,
   type ApiKeyCredentials,
 } from "@jobpilot/connectors";
-import { OUTREACH_STEPS, type CompanyBrief, type OutreachStep, type Resume, type StepState } from "@jobpilot/shared";
+import { OUTREACH_STEPS, type CompanyBrief, type OutreachStep, type Resume, type StepState, type WebPeople } from "@jobpilot/shared";
 import { domainOf, extractEmails, findPeopleOnWeb, isCompanySite, isConfirmed, isGenericInbox, pageShowsEmail, rankPeople, type PersonCandidate } from "./people-finder";
 import { writeOutreachEmail } from "./email-writer";
 import { withUserAi } from "@/lib/ai/anthropic";
@@ -302,7 +302,16 @@ async function outreachWork(admin: SupabaseClient, userId: string, jobId: string
       }
 
       // Web research: real people + emails published on the company's own site
-      const web = await findPeopleOnWeb({ company: job.company_name, domain, jobTitle: job.title, location: job.location, context: brief?.one_liner ?? job.description ?? "" });
+      // optional like Apollo/Hunter: if it fails, the job post, Apollo and Hunter can still give confirmed emails
+      let web: WebPeople = { company_website: null, people: [], published_emails: [] };
+      let webFailed = false;
+      try {
+        web = await findPeopleOnWeb({ company: job.company_name, domain, jobTitle: job.title, location: job.location, context: brief?.one_liner ?? job.description ?? "" });
+      } catch (err) {
+        webFailed = true;
+        console.error("[outreach] web people search failed, continuing", jobId, err);
+        note(`Web search for people failed (${err instanceof Error ? err.message.slice(0, 120) : "unknown error"}). Continued with the job post, Apollo and Hunter.`);
+      }
       summary.web_people = web.people.length;
       if (!domain) {
         const found = domainOf(web.company_website);
@@ -315,7 +324,7 @@ async function outreachWork(admin: SupabaseClient, userId: string, jobId: string
           note("Couldn't identify the company's own website, so Apollo, Hunter and company-site checks were skipped.");
         }
       }
-      if (!web.people.length) note("Web research found no named people at this company.");
+      if (!web.people.length && !webFailed) note("Web research found no named people at this company.");
       for (const p of web.people) {
         if (!p.name.trim() || findNamed(p.name)) continue;
         named.push({ source: "web_research", name: p.name.trim(), title: p.title, linkedin_url: p.linkedin_url, evidence_url: p.evidence_url, email: null, email_status: "none", email_note: null, is_generic: false });

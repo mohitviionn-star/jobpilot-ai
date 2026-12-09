@@ -173,8 +173,10 @@ export async function runAutopilot(admin: SupabaseClient, userId: string, runId:
         );
         await admin.from("job_matches").update({ status: "in_pipeline" }).eq("user_id", userId).eq("job_id", jobId);
         await runPipeline(admin, userId, jobId);
-        const { data: p } = await admin.from("job_pipelines").select("status, error").eq("user_id", userId).eq("job_id", jobId).single();
+        const { data: p } = await admin.from("job_pipelines").select("status, error, steps").eq("user_id", userId).eq("job_id", jobId).single();
         if (p?.status !== "done") throw new Error(p?.error ?? "Agent crew failed");
+        const research = (p.steps as Record<string, { status?: string; error?: string }> | null)?.research;
+        const researchNote = research?.status === "skipped" && research.error ? "Research failed: used the job post only" : undefined;
 
         if (outreachOn) {
           await setJob(i, { status: "outreach" });
@@ -186,9 +188,9 @@ export async function runAutopilot(admin: SupabaseClient, userId: string, runId:
           const { data: o } = await admin.from("outreach_runs").select("status, error, summary").eq("user_id", userId).eq("job_id", jobId).single();
           const s = (o?.summary ?? {}) as { drafts?: number; confirmed?: number };
           if (o?.status !== "done") throw new Error(o?.error ?? "Outreach failed");
-          await setJob(i, { status: "done", drafts: s.drafts ?? 0, confirmed: s.confirmed ?? 0, note: s.drafts ? undefined : "No confirmed email: on your Apply manually list" });
+          await setJob(i, { status: "done", drafts: s.drafts ?? 0, confirmed: s.confirmed ?? 0, note: [s.drafts ? undefined : "No confirmed email: on your Apply manually list", researchNote].filter(Boolean).join(" · ") || undefined });
         } else {
-          await setJob(i, { status: "done", note: "Tailored resume ready" });
+          await setJob(i, { status: "done", note: researchNote ?? "Tailored resume ready" });
         }
       } catch (err) {
         console.error("[autopilot] job", jobId, err);
